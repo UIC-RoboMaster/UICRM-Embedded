@@ -37,6 +37,14 @@ namespace control {
 
         bool IsCailbrated();
 
+        // Latest body Z angular velocity (rad/s), with the same static bias
+        // removed as in Update(). Call from the AHRS owner task after Update().
+        // For a level-mounted IMU this approximates yaw rate, not Euler rate
+        // at arbitrary pitch/roll. No measurement is exposed before calibration.
+        float GetCalibratedGyroZ() const {
+            return cailb_done_ ? gyro_[2] - g_zerodrift[2] : 0.0f;
+        }
+
         float INS_angle[3];  // yaw pitch roll
 
       private:

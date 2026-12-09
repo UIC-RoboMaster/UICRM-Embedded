@@ -60,8 +60,6 @@ namespace imu {
         float INS_accel[3] = {};  // 加速度 X / Y / Z, m/s^2.
         float INS_gyro[3] = {};   // 角速度 X / Y / Z, rad/s.
         float Temp = 0.0f;        // Degrees Celsius, received with acceleration.
-        uint8_t received_mask = 0;
-        uint32_t update_count = 0;
     };
 
     /**
@@ -71,12 +69,6 @@ namespace imu {
      */
     class DMIMU : public driver::ConnectionDriver {
       public:
-        static constexpr uint8_t ACCEL_RECEIVED = 1 << 0;
-        static constexpr uint8_t GYRO_RECEIVED = 1 << 1;
-        static constexpr uint8_t EULER_RECEIVED = 1 << 2;
-        static constexpr uint8_t QUATERNION_RECEIVED = 1 << 3;
-        static constexpr uint8_t ALL_RECEIVED = 0x0f;
-
         /**
          * @brief 使用初始化结构体创建驱动并注册 CAN 接收回调。
          * @param init CAN 管理对象、命令 ID、反馈 ID 和离线判定时间。
@@ -193,13 +185,22 @@ namespace imu {
         bool SaveParameters();
 
         /**
-         * @brief 复制当前测量数据和接收状态，避免复制过程中被中断更新。
+         * @brief 复制当前测量数据，避免复制过程中被中断更新。
          * @return 使用 C 板成员名称的测量数据快照，欧拉角单位为 rad。
          * @note 短暂屏蔽中断后恢复原中断状态，不会发送请求。
-         *       received_mask 只记录启动以来收到过的类型，不表示数据仍在更新。
-         *       各类数据来自不同 CAN 帧，快照不代表同时测量；通信在线状态使用 IsOnline() 判断。
+         *       各类数据来自不同 CAN 帧，快照不代表同时测量；通信在线状态使用 IsOnline() 判断，
+         *       姿态角是否仍在更新使用 EulerReady() 判断。
          */
         DMIMU_data_t GetData() const;
+
+        /**
+         * @brief 判断欧拉角数据是否仍在更新。
+         * @retval true 在 online_threshold 时间内收到过欧拉帧。
+         * @retval false 本次上电尚未收到欧拉帧，或欧拉帧已停止上报。
+         * @note 只跟踪欧拉帧；加速度、角速度和四元数的更新不会让它变为 true。
+         *       需要判断模块整体是否在线时使用 IsOnline()。
+         */
+        bool EulerReady() const;
 
         volatile float INS_quat[4] = {};   // 四元数 W / X / Y / Z.
         volatile float INS_angle[3] = {};  // 姿态角 Yaw / pitch / roll, rad.
@@ -217,9 +218,10 @@ namespace imu {
         static void CallbackWrapper(const uint8_t data[], void* args);
 
         /**
-         * @brief 解析测量反馈，更新数据成员、接收标志、帧计数和在线心跳。
+         * @brief 解析测量反馈，更新数据成员和在线心跳。
          * @param[in] data 模块反馈的 8 字节数据，首字节为测量类型。
          * @note 只处理加速度、角速度、欧拉角和四元数；配置回复及未知类型会被忽略。
+         *       欧拉帧到达时同时刷新 EulerReady() 使用的时间戳。
          */
         void UpdateData(const uint8_t data[]);
 
@@ -235,8 +237,8 @@ namespace imu {
 
         bsp::CAN* can_;
         uint16_t tx_id_;
-        volatile uint8_t received_mask_ = 0;
-        volatile uint32_t update_count_ = 0;
+        /* 最近一次欧拉帧的时刻，单位 ms；0 表示本次上电尚未收到。 */
+        volatile uint32_t last_euler_ms_ = 0;
     };
 
 }  // namespace imu

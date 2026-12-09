@@ -19,9 +19,14 @@
  ###########################################################*/
 
 #include "dm_imu.h"
+#include "bsp_os.h"
 
 namespace {
 
+    /**
+     * @brief 角度换算弧度的系数，等于 π/180。
+     * @note 使用 float 而非 M_PI，避免在 CAN 接收中断里触发 double 软件浮点运算。
+     */
     constexpr float kDegreesToRadians = 0.017453292519943295f;
 
     /**
@@ -127,8 +132,6 @@ namespace imu {
 
     DMIMU_data_t DMIMU::GetData() const {
         DMIMU_data_t snapshot;
-        const uint32_t interrupt_mask = __get_PRIMASK();
-        __disable_irq();
         for (unsigned i = 0; i < 4; ++i)
             snapshot.INS_quat[i] = INS_quat[i];
         for (unsigned i = 0; i < 3; ++i) {
@@ -137,10 +140,13 @@ namespace imu {
             snapshot.INS_gyro[i] = INS_gyro[i];
         }
         snapshot.Temp = Temp;
-        snapshot.received_mask = received_mask_;
-        snapshot.update_count = update_count_;
-        __set_PRIMASK(interrupt_mask);
         return snapshot;
+    }
+
+    bool DMIMU::EulerReady() const {
+        // 0 表示本次上电尚未收到欧拉帧，与 ConnectionDriver::IsOnline() 的约定一致。
+        return last_euler_ms_ != 0 &&
+            bsp::GetHighresTickMilliSec() - last_euler_ms_ < online_threshold_;
     }
 
     void DMIMU::CallbackWrapper(const uint8_t data[], void* args) {
@@ -149,25 +155,22 @@ namespace imu {
     }
 
     void DMIMU::UpdateData(const uint8_t data[]) {
-        uint8_t received = 0;
         switch (data[0]) {
             case 1:
                 for (unsigned i = 0; i < 3; ++i)
                     INS_accel[i] = Decode16(ReadUint16(data + 2 + 2 * i), -235.2f, 235.2f);
                 Temp = data[1];
-                received = ACCEL_RECEIVED;
                 break;
             case 2:
                 for (unsigned i = 0; i < 3; ++i)
                     INS_gyro[i] = Decode16(ReadUint16(data + 2 + 2 * i), -34.88f, 34.88f);
-                received = GYRO_RECEIVED;
                 break;
             case 3:
                 // The wire order is pitch, yaw, roll in degrees; IMU_typeC exposes yaw, pitch, roll in radians.
                 INS_angle[0] = Decode16(ReadUint16(data + 4), -180.0f, 180.0f) * kDegreesToRadians;
                 INS_angle[1] = Decode16(ReadUint16(data + 2), -90.0f, 90.0f) * kDegreesToRadians;
                 INS_angle[2] = Decode16(ReadUint16(data + 6), -180.0f, 180.0f) * kDegreesToRadians;
-                received = EULER_RECEIVED;
+                last_euler_ms_ = bsp::GetHighresTickMilliSec();
                 break;
             case 4: {
                 // Four consecutive 14-bit fields occupy bytes 1..7, most significant bits first.
@@ -180,7 +183,6 @@ namespace imu {
                 INS_quat[1] = DecodeQuaternion(x);
                 INS_quat[2] = DecodeQuaternion(y);
                 INS_quat[3] = DecodeQuaternion(z);
-                received = QUATERNION_RECEIVED;
                 break;
             }
             default:
@@ -188,8 +190,6 @@ namespace imu {
                 return;
         }
 
-        received_mask_ = received_mask_ | received;
-        update_count_ = update_count_ + 1;
         Heartbeat();
     }
 

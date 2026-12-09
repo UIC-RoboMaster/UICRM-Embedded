@@ -822,7 +822,7 @@ namespace communication {
         autoaim_enable_t autoaim_enable{};
         robot_status_upload_t robot_status_upload{};
 
-      private:
+      protected:
         /**
          * @brief process the data for certain command and update corresponding status variables
          *
@@ -831,7 +831,7 @@ namespace communication {
          * @param length    number of bytes in command data
          * @return true for success; false for failure
          */
-        bool ProcessDataRx(int cmd_id, const uint8_t* data, int length) final;
+        bool ProcessDataRx(int cmd_id, const uint8_t* data, int length) override;
 
         /**
          * @brief process the information for certain command and copy it into the buffer named as
@@ -841,7 +841,7 @@ namespace communication {
          * @param data
          * @return length of the data that is copied into buffer
          */
-        int ProcessDataTx(int cmd_id, uint8_t* data) final;
+        int ProcessDataTx(int cmd_id, uint8_t* data) override;
     };
 
 #endif

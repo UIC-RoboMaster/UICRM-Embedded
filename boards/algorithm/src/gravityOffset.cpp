@@ -20,6 +20,11 @@
 
 #include "gravityOffset.h"
 
+// CMSIS-DSP 需要先由板级头文件提供 FPU 配置。
+// clang-format off
+#include "main.h"
+// clang-format on
+
 #include "arm_math.h"
 
 GravityOffset::GravityOffset(const GravityConfig& config) {
