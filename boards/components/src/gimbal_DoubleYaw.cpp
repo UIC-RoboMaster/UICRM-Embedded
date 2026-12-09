@@ -20,16 +20,18 @@
 
 #include "gimbal_DoubleYaw.h"
 
+#include <cmath>
+
 #include "DjiMotorBase.h"
 #include "utils.h"
 
 namespace control {
 
-    Gimbal_DoubleYaw::Gimbal_DoubleYaw(gimbal_DoubleYaw_t gimbal) {
+    // data_ 必须先于 sign_upper/sign_lower 初始化，方向常量才能读取传入的配置。
+    Gimbal_DoubleYaw::Gimbal_DoubleYaw(gimbal_DoubleYaw_t gimbal) : data_(gimbal.data) {
         pitch_motor_ = gimbal.pitch_motor;
         upper_yaw_motor_ = gimbal.upper_yaw_motor;
         lower_yaw_motor_ = gimbal.lower_yaw_motor;
-        data_ = gimbal.data;
 
         // 上yaw(小yaw) 是主控轴，upper_yaw_angle_ 保存的是"目标朝向"（电机域），
         // 云台朝向以它为准；下yaw(大yaw)的目标在 Update* 里按协调结果计算
@@ -46,7 +48,21 @@ namespace control {
         return &data_;
     }
 
+    void Gimbal_DoubleYaw::SetYawMode(YawMode mode) {
+        if (yaw_mode_ == mode)
+            return;
+        yaw_mode_ = mode;
+        if (mode == YawMode::Assist)
+            lower_yaw_angle_ = lower_yaw_motor_->GetOutputShaftCumulatedTheta();
+        ResetYawFeedforward();
+    }
+
+    Gimbal_DoubleYaw::YawMode Gimbal_DoubleYaw::GetYawMode() const {
+        return yaw_mode_;
+    }
+
     void Gimbal_DoubleYaw::Recenter() {
+        ResetYawFeedforward();
         TargetAbs(0.0f, 0.0f);
         const float pitch_encoder = pitch_motor_->GetOutputShaftCumulatedTheta();
         pitch_motor_->SetTarget(
@@ -64,6 +80,7 @@ namespace control {
     }
 
     void Gimbal_DoubleYaw::UpdateEncoder() {
+        ResetYawFeedforward();
         // 无 IMU 时，pitch 目标解释为相对标定位置的关节角。
         const float encoder = pitch_motor_->GetOutputShaftCumulatedTheta();
         const float joint = wrapc<float>(encoder - data_.pitch_offset_, -PI, PI);
@@ -103,18 +120,67 @@ namespace control {
         CoordinateYaw(yaw_diff);
     }
 
-    void Gimbal_DoubleYaw::CoordinateYaw(float yaw_diff) {
-        // 大小 yaw 轴的电机旋转方向
-        const float sign_upper = data_.upper_yaw_inverted ? -1.0f : 1.0f;
-        const float sign_lower = data_.lower_yaw_inverted ? -1.0f : 1.0f;
+    float Gimbal_DoubleYaw::LimitFeedforward(float feedforward, float angle, float target, bool continuous, float limit) {
+        if (continuous)
+            return feedforward;
+        if (limit <= 0)
+            return 0;
+        // Position targets are already clamped by CoordinateYaw. Do not add
+        // an outward velocity when either the joint or its target is at a stop.
+        constexpr float epsilon = 0.0001f;
+        if (feedforward > 0 && (angle >= limit - epsilon || target >= limit - epsilon))
+            return 0;
+        if (feedforward < 0 && (angle <= -limit + epsilon || target <= -limit + epsilon))
+            return 0;
+        return feedforward;
+    }
 
+    void Gimbal_DoubleYaw::UpdateYawFeedforward(float chassis_yaw_rate, bool chassis_valid) {
+        if (!chassis_valid)
+            chassis_yaw_rate = 0;
+
+        // 未使能的下 yaw 也可能被带动，仍需补偿其实际运动。
+        const float lower_rate = sign_lower * lower_yaw_motor_->GetOutputShaftOmega();
+        float lower_feedforward = 0, upper_feedforward = 0;
+
+        if (yaw_mode_ == YawMode::Follow && lower_yaw_motor_->IsEnable()) {
+            const float encoder = lower_yaw_motor_->GetOutputShaftCumulatedTheta();
+            float angle = sign_lower * (encoder - data_.lower_yaw_offset_);
+
+            // 有限行程使用最近的机械零点，与 getLowerYawByMotor 保持一致。
+            if (!data_.lower_yaw_circle_)
+                angle = wrapc<float>(angle, -PI, PI);
+
+            const float target = angle + sign_lower * std::remainder(lower_yaw_motor_->GetTarget() - encoder, 2 * PI);
+            lower_feedforward = sign_lower * LimitFeedforward(
+                -chassis_yaw_rate, angle, target, data_.lower_yaw_circle_, data_.lower_yaw_max_);
+        }
+        if (upper_yaw_motor_->IsEnable()) {
+            const float encoder = upper_yaw_motor_->GetOutputShaftCumulatedTheta();
+            const float angle = std::remainder(sign_upper * (encoder - data_.upper_yaw_offset_), 2 * PI);
+            const float target = angle + sign_upper * std::remainder(upper_yaw_motor_->GetTarget() - encoder, 2 * PI);
+
+            upper_feedforward = sign_upper * LimitFeedforward(
+                -(chassis_yaw_rate + lower_rate), angle, target, data_.upper_yaw_circle_, data_.upper_yaw_max_);
+        }
+
+        lower_yaw_motor_->SetSpeedFeedforward(lower_feedforward);
+        upper_yaw_motor_->SetSpeedFeedforward(upper_feedforward);
+    }
+
+    void Gimbal_DoubleYaw::ResetYawFeedforward() {
+        upper_yaw_motor_->SetSpeedFeedforward(0);
+        lower_yaw_motor_->SetSpeedFeedforward(0);
+    }
+
+    void Gimbal_DoubleYaw::CoordinateYaw(float yaw_diff) {
         const float u = getUpperYawByMotor();
         const float l = getLowerYawByMotor();
         const float upper_encoder = upper_yaw_motor_->GetOutputShaftCumulatedTheta();
         const float lower_encoder = lower_yaw_motor_->GetOutputShaftCumulatedTheta();
 
-        // 下yaw同周期响应完整接手需求，不受上yaw朝向死区影响。
-        float lower_delta = wrapc<float>(u + yaw_diff, -PI, PI);
+        // 分配使用未经过上 yaw 死区/限幅的目标，越界需求不能被死区吞掉。
+        const float upper_demand = u + yaw_diff;
 
         // 上yaw快速瞄准，只补偿下yaw已经实际完成的运动，不提前让角。
         if (abs(yaw_diff) < data_.upper_yaw_deadband)
@@ -124,6 +190,30 @@ namespace control {
             upper_target = clip<float>(upper_target, -data_.upper_yaw_max_, data_.upper_yaw_max_);
         upper_yaw_motor_->SetTarget(upper_encoder + sign_upper * (upper_target - u));
 
+        if (yaw_mode_ == YawMode::Assist) {
+            // 以保存的大 yaw 目标为基准分配，避免每周期把反馈漂移写入保持目标。
+            // 扣除尚未完成的大 yaw 位移，避免反复累加同一份超限需求。
+            float lower_delta = sign_lower * (lower_yaw_angle_ - lower_encoder);
+            if (!data_.upper_yaw_circle_) {
+                // 1/2 行程仅用于分配：上 yaw 仍可使用完整机械行程快速瞄准，
+                // 随下 yaw 的实际运动回到该范围边界，不强制回零。
+                const float assist_limit = data_.upper_yaw_max_ / 2.0f;
+                const float upper_at_hold = upper_demand - lower_delta;
+                lower_delta += upper_at_hold -
+                    clip<float>(upper_at_hold, -assist_limit, assist_limit);
+            }
+            if (!data_.lower_yaw_circle_)
+                lower_delta = clip<float>(l + lower_delta, -data_.lower_yaw_max_, data_.lower_yaw_max_) - l;
+
+            lower_yaw_angle_ = lower_encoder + sign_lower * lower_delta;
+            lower_yaw_motor_->SetTarget(lower_yaw_angle_);
+            // 即使调用方本周期不更新前馈，也不能残留大 yaw 的底盘补偿。
+            lower_yaw_motor_->SetSpeedFeedforward(0);
+            return;
+        }
+
+        // 实时跟随保留原有分配及死区：下 yaw 同周期响应完整接手需求。
+        float lower_delta = wrapc<float>(upper_demand, -PI, PI);
         if (!data_.lower_yaw_circle_) {
             const float lower_target = clip<float>(l + lower_delta, -data_.lower_yaw_max_, data_.lower_yaw_max_);
             lower_delta = lower_target - l;

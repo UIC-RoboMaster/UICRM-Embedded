@@ -115,7 +115,7 @@ namespace communication {
     }
 
     void chassis_can_bridge::SendCommand(
-        const control::chassis_speed& command, bool chassis_enable, bool system_active
+        const control::chassis_speed& command, bool chassis_enable, bool system_enable
     ) {
         const bool valid = std::isfinite(command.x) && std::isfinite(command.y) && std::isfinite(command.turn);
         if (!valid)
@@ -138,7 +138,7 @@ namespace communication {
         uint8_t flags = 0;
         if (chassis_enable)
             flags |= (1 << 0);
-        if (system_active)
+        if (system_enable)
             flags |= (1 << 1);
         data.data_eight_uint8.data[6] = flags;
         // byte 7: reserved
@@ -182,7 +182,8 @@ namespace communication {
         // byte 6: motors_online
         data.data_eight_uint8.data[6] = motors_online;
         // byte 7: status_flags
-        data.data_eight_uint8.data[7] = (status_flags & ~1u) | (state.enabled ? 1u : 0u);
+        data.data_eight_uint8.data[7] =
+            (status_flags & ~chassis_status::enabled) | (state.enabled ? chassis_status::enabled : 0u);
 
         Send(chassis_register::feedback, CAN_BRIDGE_TYPE_EIGHT_UINT8, data);
     }
@@ -273,7 +274,7 @@ namespace communication {
                 return;
 
             feedback_.feedback_vx = vx;
-            feedback_.enabled = (status_flags & 1u) != 0;
+            feedback_.enabled = (status_flags & chassis_status::enabled) != 0;
             feedback_.feedback_vy = vy;
             feedback_.feedback_vt = vt;
             feedback_motors_online_ = motors_online;
@@ -305,17 +306,17 @@ namespace communication {
     }
 
     bool chassis_can_bridge::ReadCommand(
-        control::chassis_speed& command, bool& chassis_enable, bool& system_active
+        control::chassis_speed& command, bool& chassis_enable, bool& system_enable
     ) const {
         const InterruptGuard guard;
         command = {};
         chassis_enable = false;
-        system_active = false;
+        system_enable = false;
         if (!command_seen_ || HAL_GetTick() - command_ms_ > config_.command_timeout_ms)
             return false;
         command = command_;
         chassis_enable = command_chassis_enable_;
-        system_active = command_system_active_;
+        system_enable = command_system_active_;
         return true;
     }
 

@@ -224,7 +224,7 @@ namespace control {
             return;
         }
         float max_current_ma = power.max_watt / power.voltage * 1000;
-        max_current_ma *= linear_remap_clip(static_cast<int>(power.buffer_percent), 20, 80, 0.8f, 1.5f);
+        max_current_ma *= linear_remap_clip(static_cast<int>(power.buffer_percent), 20, 80, 0.8f, 1.0f);
         if (!std::isfinite(max_current_ma) || max_current_ma < 1) {
             ZeroOutputs();
             return;
@@ -388,7 +388,7 @@ namespace control {
             return;
         }
         float max_current_ma = power.max_watt / power.voltage * 1000;
-        max_current_ma *= linear_remap_clip(static_cast<int>(power.buffer_percent), 20, 80, 0.8f, 1.5f);
+        max_current_ma *= linear_remap_clip(static_cast<int>(power.buffer_percent), 20, 80, 0.8f, 1.0f);
         if (!std::isfinite(max_current_ma) || max_current_ma < 1) {
             ZeroOutputs();
             return;

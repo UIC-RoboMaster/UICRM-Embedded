@@ -56,6 +56,29 @@ namespace communication {
     };
 
     /**
+     * @brief 0x83 状态标志位（byte 7），收发两端共用同一约定
+     * @note bit0 由 state.enabled 生成，不由调用方单独填写。
+     */
+    namespace chassis_status {
+        constexpr uint8_t enabled = 1u << 0;        ///< 底盘使能
+        constexpr uint8_t imu_calibrated = 1u << 1; ///< IMU 已校准
+        constexpr uint8_t error = 1u << 2;          ///< 本帧测量或功率参数无效
+        constexpr uint8_t power_limit_on = 1u << 3; ///< 功率限制开启
+    }  // namespace chassis_status
+
+    /**
+     * @brief 0x83 电机在线掩码位（byte 6）
+     * @details 四轮底盘 bit0~3 依次为前左、前右、后左、后右；
+     *          需要哪些电机在线由使用方决定，协议只定义位的位置。
+     */
+    namespace chassis_motor {
+        constexpr uint8_t front_left = 1u << 0;
+        constexpr uint8_t front_right = 1u << 1;
+        constexpr uint8_t back_left = 1u << 2;
+        constexpr uint8_t back_right = 1u << 3;
+    }  // namespace chassis_motor
+
+    /**
      * @brief 底盘 CAN Bridge 地址与接收超时配置
      * @note 超时以本机 HAL_GetTick 为基准，从最近一次有效接收开始计时。
      *       数据年龄大于对应阈值才判定过期；阈值为 0 时仅接收当毫秒有效，不表示禁用超时。
@@ -99,11 +122,11 @@ namespace communication {
          * @brief 向对端发送运动指令与控制标志
          * @param command 目标控制量，x 向右、y 向前、turn 顺时针为正，沿用 chassis_speed 的等效轮速约定
          * @param chassis_enable 底盘使能请求，写入控制标志 bit0
-         * @param system_active 系统活动状态，写入控制标志 bit1
+         * @param system_enable 系统活动状态，写入控制标志 bit1
          * @note 任一分量为非有限值时不发送；半精度转换有精度损失且不钳位，调用方应限制幅值。
          *       指令不是以 m/s、rad/s 表示的车体实测速度。
          */
-        void SendCommand(const control::chassis_speed& command, bool chassis_enable, bool system_active);
+        void SendCommand(const control::chassis_speed& command, bool chassis_enable, bool system_enable);
 
         /**
          * @brief 向对端发送功率限制参数
@@ -136,11 +159,11 @@ namespace communication {
          * @brief 在任务上下文读取最近一次有效运动指令
          * @param[out] command 解码后的目标控制量，含义与 SendCommand 相同
          * @param[out] chassis_enable 对端发送的底盘使能请求
-         * @param[out] system_active 对端发送的系统活动状态
+         * @param[out] system_enable 对端发送的系统活动状态
          * @return true 表示已有指令且未超过 command_timeout_ms；false 表示未接收或已过期。
          * @note 返回 false 时三个控制量清零，两个标志均置为 false。
          */
-        bool ReadCommand(control::chassis_speed& command, bool& chassis_enable, bool& system_active) const;
+        bool ReadCommand(control::chassis_speed& command, bool& chassis_enable, bool& system_enable) const;
 
         /**
          * @brief 在任务上下文读取最近一次有效功率参数

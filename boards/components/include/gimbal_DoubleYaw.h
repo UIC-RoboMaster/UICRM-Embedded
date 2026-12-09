@@ -90,7 +90,7 @@ namespace control {
          * @note 不反转 TargetAbs/TargetRel 的 yaw 输入；调用方必须按 IMU yaw 正方向传入目标。
          */
         bool lower_yaw_inverted = false;
-        float lower_yaw_deadband = 0;  /* lower yaw 死区，小于该角度不动作 */
+        float lower_yaw_deadband = 0;  /* 实时跟随模式的下 yaw 死区；限位补偿不忽略溢出量 */
 
     };
 
@@ -112,11 +112,12 @@ namespace control {
      * @details 控制 pitch、上yaw(小yaw)、下yaw(大yaw) 三个电机
      *
      * @details 大小yaw是同轴串联的两级关节：底盘 -> 下yaw(大yaw) -> 上yaw(小yaw) -> 枪口，
-     *          因此"云台相对地面的朝向 = 下yaw关节角 + 上yaw关节角"。IMU 装在云台(上yaw输出)上，
+     *          因此"云台对地朝向 = 底盘对地朝向 + 下yaw关节角 + 上yaw关节角"。IMU 装在云台(上yaw输出)上，
      *          imu_yaw 直接就是该地面朝向。
      *
-     * @details 两轴同周期响应：上yaw直接修正朝向误差，下yaw直接接手 u + 朝向误差。
-     *          上yaw根据下yaw实际运动持续补偿并逐渐回中；两轴分别遵守关节限位。
+     * @details 默认实时跟随：下yaw接手完整需求，使上yaw逐渐回中。
+     *          Assist：下yaw保持相对底盘的位置，仅接手上yaw目标超出 ±1/2 行程的部分。
+     *          上yaw始终按实际反馈修正朝向，不提前让角；两轴分别遵守关节限位。
      *          快慢响应由电机位置/速度环及速度输出限幅决定，不在云台层规划步长。
      */
     /**
@@ -124,6 +125,23 @@ namespace control {
      */
     class Gimbal_DoubleYaw {
       public:
+        enum class YawMode {
+            Follow,             /* 大 yaw 实时接手，小 yaw 回中（默认行为） */
+            Assist,  /* 小 yaw 目标超出 ±1/2 行程时，大 yaw 仅补偿超出部分 */
+        };
+
+        /**
+         * @brief 切换大小 yaw 分配模式，不改变对地瞄准目标。
+         * @note 切换时清除旧速度前馈；切入 Assist 时立即读取大 yaw 编码器建立保持位置。
+         *       调用方须在切入 Assist 前确保电机反馈有效。
+         *       重复设置相同模式不重置保持位置。与 Update* 在同一控制任务调用。
+         *       Assist 分配阈值为 ±upper_yaw_max_/2，小 yaw 机械限位仍为 ±upper_yaw_max_。
+         *       大 yaw 接手后小 yaw 回到阈值边界，不强制回零；小 yaw 可连续旋转时大 yaw 始终保持。
+         *       不加滞回或轨迹规划；大 yaw 的实际响应仍取决于电机闭环。
+         */
+        void SetYawMode(YawMode mode);
+        YawMode GetYawMode() const;
+
         /**
          * @brief 构造函数
          *
@@ -160,7 +178,7 @@ namespace control {
         /**
          * @brief 计算当前云台的输出
          * @note 不带IMU的开环模式：用两个yaw编码器的关节角之和作为当前朝向，
-         *       同时完成大小yaw协调：上yaw吃误差、下yaw补差额并回中
+         *       同时按当前 YawMode 完成大小 yaw 协调。
          * @note pitch 目标在此模式解释为相对 pitch_offset_ 的关节角，不能补偿底盘倾斜。
          */
         /**
@@ -192,6 +210,22 @@ namespace control {
          * @param imu_yaw_angle yaw angle measured by gyroscope, range is [-pi, pi]
          */
         void UpdateIMU(float imu_pitch_angle, float imu_yaw_angle);
+
+        /**
+         * @brief 在本周期 UpdateIMU 设置关节目标后，更新上下 yaw 的速度前馈。
+         * @param chassis_yaw_rate 底盘实际对地角速度 [rad/s]，正方向与云台 IMU yaw 一致。
+         * @param chassis_valid 调用方确认底盘反馈有效且未过期；无效时仅保留下关节运动补偿。
+         * @note 输入、反馈和配置须为有效有限值；未使能不代表关节静止。
+         *       调用方须确认电机在线；掉线时调用 ResetYawFeedforward 并停止控制。
+         *       本函数不检查在线状态，每周期覆盖前馈，不修改位置目标。
+         *       仅用于 IMU 对地稳向模式，关闭补偿或停机时须调用 ResetYawFeedforward。
+         *       Assist 下大 yaw 速度前馈为零（保持相对底盘位置），
+         *       小 yaw 仍补偿底盘及大 yaw 的实际转动；Follow 保留两轴原有前馈。
+         */
+        void UpdateYawFeedforward(float chassis_yaw_rate, bool chassis_valid);
+
+        /** @brief 清零上下 yaw 速度前馈；Recenter 和 UpdateEncoder 也会自动清零。 */
+        void ResetYawFeedforward();
 
         /**
          * @brief 设置绝对目标；IMU 模式下 pitch 相对水平、yaw 相对 IMU 朝向零点。
@@ -282,6 +316,10 @@ namespace control {
         float getLowerYawByMotor() const;
 
       private:
+        // 有限行程轴在当前位置或目标到达限位时，禁止向外施加速度前馈。
+        static float LimitFeedforward(float feedforward, float angle, float target,
+                                      bool continuous, float limit);
+
         /**
          * @brief 大小yaw协调核心：把本周期需要修正的朝向误差分配给两个yaw轴，并直接下发目标
          * @param yaw_diff 本周期需要修正的地面朝向误差 [rad]
@@ -303,6 +341,10 @@ namespace control {
                                    真实目标朝向 = upper_yaw_angle_ - upper_yaw_offset_ */
         float lower_yaw_angle_; /* 下yaw(大yaw)的目标角度（编码器域），由 Update* 计算 */
 
+        YawMode yaw_mode_ = YawMode::Follow;
+
+        const float sign_upper = data_.upper_yaw_inverted ? -1.0f : 1.0f;
+        const float sign_lower = data_.lower_yaw_inverted ? -1.0f : 1.0f;
     };
 
 }  // namespace control
