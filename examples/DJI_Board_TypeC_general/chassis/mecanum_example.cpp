@@ -68,11 +68,11 @@ void RM_RTOS_Init() {
     fr_motor->SetTransmissionRatio(19);
 
     bl_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
-    bl_motor->SetMode(driver::DjiMotorBase::OMEGA);
+    bl_motor->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED);
     bl_motor->SetTransmissionRatio(19);
 
     br_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
-    br_motor->SetMode(driver::DjiMotorBase::OMEGA);
+    br_motor->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED);
     br_motor->SetTransmissionRatio(19);
 
     driver::DjiMotorBase* motors[control::FourWheel::motor_num];
