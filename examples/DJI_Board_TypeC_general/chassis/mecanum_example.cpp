@@ -68,7 +68,7 @@ void RM_RTOS_Init() {
     fr_motor->SetTransmissionRatio(19);
 
     bl_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
-    bl_motor->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED);
+    bl_motor->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED); // 底盘两个后轮的减速箱都是反向的
     bl_motor->SetTransmissionRatio(19);
 
     br_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
