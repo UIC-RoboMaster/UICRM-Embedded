@@ -20,9 +20,7 @@
 
 #include "imu_task.h"
 
-namespace {
-    ImuSample latest_sample;
-}
+IMU* imu = nullptr;
 
 osThreadId_t imuTaskHandle = nullptr;
 
@@ -31,43 +29,15 @@ void IMU::RxCompleteCallback() {
         osThreadFlagsSet(imuTaskHandle, RX_SIGNAL);
 }
 
-IMU* imu = nullptr;
-
 void imuTask(void* arg) {
     UNUSED(arg);
 
     while (true) {
         uint32_t flags = osThreadFlagsWait(RX_SIGNAL, osFlagsWaitAll, osWaitForever);
-        if ((flags & osFlagsError) == 0 && (flags & RX_SIGNAL) != 0) {
-            const bool was_calibrated = imu->CaliDone();
+        if (flags & RX_SIGNAL) {  // unnecessary check
             imu->Update();
-
-            ImuSample next;
-            next.sample_ms = HAL_GetTick();
-            next.warmed_up = imu->DataReady();
-            next.calibrated = imu->CaliDone();
-            // CaliDone becomes true one update before gyro/attitude publication.
-            next.valid = was_calibrated && next.warmed_up;
-            if (next.valid) {
-                for (int i = 0; i < 3; ++i) {
-                    next.gyro[i] = imu->INS_gyro[i];
-                    next.angle[i] = imu->INS_angle[i];
-                }
-            }
-            const uint32_t primask = __get_PRIMASK();
-            __disable_irq();
-            latest_sample = next;
-            __set_PRIMASK(primask);
         }
     }
-}
-
-ImuSample get_imu_sample() {
-    const uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    const ImuSample sample = latest_sample;
-    __set_PRIMASK(primask);
-    return sample;
 }
 
 void init_imu() {

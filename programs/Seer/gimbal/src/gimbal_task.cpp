@@ -19,7 +19,10 @@
  ###########################################################*/
 
 #include "gimbal_task.h"
+
+#include "bsp_os.h"
 #include "chassis_task.h"
+#include "utils.h"
 #ifdef HAS_MINIPC
 #include "minipc_task.h"
 #endif
@@ -30,11 +33,12 @@ driver::Motor6020* pitch_motor = nullptr;
 driver::Motor6020* upper_yaw_motor = nullptr;
 driver::Motor6020* lower_yaw_motor = nullptr;
 
-control::Dual_Yaw_Gimbal* gimbal = nullptr;
-control::dual_yaw_gimbal_data_t* gimbal_param = nullptr;
+control::Gimbal_DoubleYaw* gimbal = nullptr;
+control::gimbal_DoubleYaw_data_t* gimbal_param = nullptr;
 
-static float yaw_speed_offset = 0;
+// 本周期手动角度增量，同时供 UI 显示；绝对目标由双 yaw 组件保存。
 float pitch_diff, yaw_diff;
+
 void gimbalTask(void* arg) {
     UNUSED(arg);
 
@@ -42,78 +46,32 @@ void gimbalTask(void* arg) {
     upper_yaw_motor->Disable();
     lower_yaw_motor->Disable();
 
-    osDelay(1500);
-    while (!is_activate) {
-        kill_gimbal();
-        osDelay(GIMBAL_OS_DELAY);
-    }
-    int i = 0;
-    while (i < 5000 || !imu->DataReady()) {
-        while (!is_activate) {
-            kill_gimbal();
-            osDelay(GIMBAL_OS_DELAY);
-        }
-        if (!pitch_motor->IsOnline() || !upper_yaw_motor->IsOnline() || !lower_yaw_motor->IsOnline()) {
-            kill_gimbal();
-            osDelay(GIMBAL_OS_DELAY);
-            continue;
-        }
-        gimbal->Recenter();
-        if (!pitch_motor->IsEnable())
-            pitch_motor->Enable();
-        if (!upper_yaw_motor->IsEnable())
-            upper_yaw_motor->Enable();
-        if (!lower_yaw_motor->IsEnable())
-            lower_yaw_motor->Enable();
-
-        osDelay(GIMBAL_OS_DELAY);
-        ++i;
-    }
-
-    // 云台复位完成后，播放一段音乐，代表开始校准陀螺仪
-    // 校准陀螺仪会对陀螺仪进行2000次的读取，然后取平均值作为校准值
-    Buzzer_Sing(SingCaliStart);
-    imu->Calibrate();
-    i = 0;
-    while (!imu->DataReady() || !imu->CaliDone()) {
-        if (!is_activate || !pitch_motor->IsOnline() || !upper_yaw_motor->IsOnline() ||
-            !lower_yaw_motor->IsOnline()) {
-            kill_gimbal();
-            osDelay(GIMBAL_OS_DELAY);
-            continue;
-        }
-        gimbal->Recenter();
-
-        pitch_motor->Enable();
-        upper_yaw_motor->Enable();
-        lower_yaw_motor->Enable();
-        osDelay(1);
-        ++i;
-    }
-    // 校准完成后播放一段音乐
-    Buzzer_Sing(SingCaliDone);
     osDelay(100);
+    // 只保留模式切换序号：用于在进入手动/自动的首个周期重建绝对目标。
+    uint32_t previous_epoch = 0;
 
-    // 初始化当前陀螺仪角度、遥控器输入转换的角度、目标角度
-    float pitch_ratio, yaw_ratio;
-    float pitch_curr, yaw_curr;
-    float pitch_target = 0, yaw_target = 0;
-
-    //    float actural_chassis_turn_speed = chassis_vt / 6.0f;
     while (true) {
-        bool gimbal_en = is_activate && imu->DataReady() && imu->CaliDone() &&
-                         pitch_motor->IsOnline() && upper_yaw_motor->IsOnline() &&
-                         lower_yaw_motor->IsOnline();
+        const RobotState state = robot;
+        const bool initializing = state.mode == RobotMode::INIT;
+        bool gimbal_enable = (initializing || robot_running(state)) &&
+                         (initializing || dm_imu->EulerReady());
+        // 临时排查 INIT：注释云台电机在线检查。
+        //    && pitch_motor->IsOnline() && upper_yaw_motor->IsOnline() && lower_yaw_motor->IsOnline();
 #ifdef HAS_REFEREE
-        gimbal_en = gimbal_en && referee->game_robot_status.mains_power_gimbal_output;
+        gimbal_enable = gimbal_enable && referee->game_robot_status.mains_power_gimbal_output;
 #endif
-        if (!gimbal_en) {
+        if (!gimbal_enable) {
             kill_gimbal();
             osDelay(GIMBAL_OS_DELAY);
             continue;
         }
 
-
+        // 进入手动/自动的首个周期用实测姿态重建绝对目标，避免沿用旧目标造成突跳。
+        // 失能恢复的第一帧也走这里，所以本判断之前不放任何赋值。
+        const bool mode_changed = state.control_epoch != previous_epoch;
+        previous_epoch = state.control_epoch;
+        if (mode_changed && !initializing)
+            gimbal->TargetAbs(dm_imu->INS_angle[1], dm_imu->INS_angle[0]);
 
         if (!pitch_motor->IsEnable())
             pitch_motor->Enable();
@@ -122,88 +80,53 @@ void gimbalTask(void* arg) {
         if (!lower_yaw_motor->IsEnable())
             lower_yaw_motor->Enable();
 
-        pitch_curr = -imu->INS_angle[1];
-        yaw_curr = imu->INS_angle[0];
-        if (dbus->IsOnline()) {
-            if (dbus->mouse.y != 0) {
-                pitch_ratio = dbus->mouse.y / 32767.0 * 7.5 / 7.0;
-            } else {
-                pitch_ratio = -dbus->ch3 / 18000.0 / 7.0;
-            }
-            if (dbus->mouse.x != 0) {
-                yaw_ratio = -dbus->mouse.x / 32767.0 * 7.5 / 7.0;
-            } else {
-                yaw_ratio = -dbus->ch2 / 18000.0 / 7.0;
-            }
-        } else if (refereerc != nullptr && refereerc->IsOnline() &&
-                   refereerc->vt13_packet.remote.mode_sw == remote::vt13_remote_t::MODE_C) {
-            pitch_ratio = refereerc->vt13_packet.mouse.y / 32767.0 * 7.5 / 7.0;
-            yaw_ratio = -refereerc->vt13_packet.mouse.x / 32767.0 * 7.5 / 7.0;
+        if (initializing) {
+            // 回中时长由 remote_task 计时；这里每周期重设机械零点，不保存进度。
+            gimbal->Recenter();
+            osDelay(GIMBAL_OS_DELAY);
+            continue;
+        }
+
+        controller::I6xState rc{};
+        controller::RefereeRcFrame vt13{};
+        if (read_sbus(rc)) {
+            // i6X CH3/4 are left Y/X.
+            pitch_diff = -rc.channels[2] / 18000.0 / 7.0;
+            yaw_diff = -rc.channels[3] / 18000.0 / 7.0;
+        } else if (read_refereerc(vt13)) {
+            pitch_diff = vt13.mouse.y / 32767.0 * 7.5 / 7.0;
+            yaw_diff = -vt13.mouse.x / 32767.0 * 7.5 / 7.0;
         } else {
-            pitch_ratio = 0;
-            yaw_ratio = 0;
+            pitch_diff = 0;
+            yaw_diff = 0;
         }
 
-        // 根据遥控器输入计算目标角度，并且进行限幅
-        pitch_target = clip<float>(pitch_ratio, -gimbal_param->pitch_max_, gimbal_param->pitch_max_);
+        // 原地处理手动输入增量，保留原有的限幅与环绕顺序。
+        pitch_diff = clip<float>(pitch_diff, -gimbal_param->pitch_max_, gimbal_param->pitch_max_);
         // 输入是朝向增量，小 yaw 的 ±90° 是关节限位，由双 yaw 组件协调。
-        yaw_target = wrap<float>(yaw_ratio, -PI, PI);
+        yaw_diff = wrap<float>(yaw_diff, -PI, PI);
 
-        pitch_diff = clip<float>(pitch_target, -PI, PI);
-        yaw_diff = wrap<float>(yaw_target, -PI, PI);
+        pitch_diff = clip<float>(pitch_diff, -PI, PI);
+        yaw_diff = wrap<float>(yaw_diff, -PI, PI);
 
-        // pitch_diff *= -1;
-        // yaw_diff *= -1;
-
-        // if (-0.005 < pitch_diff && pitch_diff < 0.005) {
-        //     pitch_diff = 0;
-        // }
-
-        // TODO 等待标定
-        // const float offset_ratio =
-        //     0.185;  // 底盘给出速度：31.416rad/s，实际速度：20*2*PI/21=5.81rad/s，计算可得比率大约为0.185
-        // const float offset_filter_ratio =
-        //     0.02;  // 由于底盘相应延迟所以需要有延迟滤波，在跟随模式和小陀螺模式下切换，观察云台在启停时是否偏向一侧
-        // yaw_speed_offset = (chassis_vt * offset_ratio) * offset_filter_ratio +
-        //                    yaw_speed_offset * (1 - offset_filter_ratio);
-        // lower_yaw_motor->SetSpeedFeedforward(
-        //     gimbal_param->lower_yaw_joint_inverted ? -yaw_speed_offset : yaw_speed_offset
-        // );
-
-        // float pitch_speed_offset = pitch_ratio;
-        // pitch_motor->SetSpeedOffset(pitch_speed_offset);
-
-        switch (remote_mode) {
-            case REMOTE_MODE_SPIN:
-            case REMOTE_MODE_FOLLOW:
-                gimbal->TargetRel(-pitch_diff, yaw_diff);
-                break;
-            case REMOTE_MODE_ADVANCED:
-                gimbal->TargetRel(-pitch_diff, yaw_diff);
-                break;
-            case REMOTE_MODE_AUTOPILOT:
+        if (state.mode == RobotMode::AUTO) {
 #ifdef HAS_MINIPC
-                // if (!minipc->target_angle.shoot_cmd) {
-                //     gimbal->TargetRel(0, 0.01 * PI / 180);
-                //     break;
-                // }
-                if (  // static_cast<uint8_t>(minipc->target_angle.accuracy) < 60 || //accuracy not
-                      // implemented yet
-                    abs(minipc->target_angle.target_pitch) > (90.0f * PI / 180) ||
-                    abs(minipc->target_angle.target_yaw) > (180.0f * PI / 180))
-                    break;
-                gimbal->TargetAbs(-minipc->target_angle.target_pitch, minipc->target_angle.target_yaw);
-#else
-                gimbal->TargetRel(-pitch_diff, yaw_diff);
+            communication::target_angle_t autoaim{};
+            if (minipc != nullptr && minipc->ReadAutoAim(autoaim))
+                gimbal->TargetAbs(autoaim.target_pitch, autoaim.target_yaw);
 #endif
-                break;
-            default:
-                kill_gimbal();
-                osDelay(GIMBAL_OS_DELAY);
-                continue;
+            // MiniPC owns target handling; stale commands leave the last target.
+        } else {
+            gimbal->TargetRel(pitch_diff, yaw_diff);
         }
 
-        gimbal->UpdateIMU(-pitch_curr, yaw_curr);
+        gimbal->UpdateIMU(dm_imu->INS_angle[1], dm_imu->INS_angle[0]);
+
+        // 抵消底盘和大 yaw 转动带来的影响。
+        control::chassis_state chassis{};
+        const bool valid = get_chassis_feedback(chassis);
+        // lower_yaw_motor->SetSpeedFeedforward(chassis.feedback_vt * 10);
+        gimbal->UpdateYawFeedforward(chassis.feedback_vt, valid);
 
         osDelay(GIMBAL_OS_DELAY);
     }
@@ -236,19 +159,17 @@ void init_gimbal() {
     lower_yaw_motor->SetMode(driver::DjiMotorBase::THETA | driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::ABSOLUTE);
 
     // 初始化云台对象
-    control::dual_yaw_gimbal_t gimbal_data;
+    control::gimbal_DoubleYaw_t gimbal_data;
     gimbal_data.pitch_motor = pitch_motor;
     gimbal_data.upper_yaw_motor = upper_yaw_motor;
     gimbal_data.lower_yaw_motor = lower_yaw_motor;
     gimbal_data.data = gimbal_init_data;
-    gimbal = new control::Dual_Yaw_Gimbal(gimbal_data);
+    gimbal = new control::Gimbal_DoubleYaw(gimbal_data);
     gimbal_param = gimbal->GetData();
 
 }
 void kill_gimbal() {
-    yaw_speed_offset = 0;
-    upper_yaw_motor->SetSpeedFeedforward(0);
-    lower_yaw_motor->SetSpeedFeedforward(0);
+    gimbal->ResetYawFeedforward();
     upper_yaw_motor->Disable();
     lower_yaw_motor->Disable();
     pitch_motor->Disable();

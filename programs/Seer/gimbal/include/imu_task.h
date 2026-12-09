@@ -19,12 +19,10 @@
  ###########################################################*/
 
 #pragma once
-#include "bsp_imu.h"
 #include "cmsis_os2.h"
-#include "i2c.h"
 #include "main.h"
-#include "spi.h"
-#define RX_SIGNAL (1 << 0)
+#include "dm_imu.h"
+
 extern osThreadId_t imuTaskHandle;
 const osThreadAttr_t imuTaskAttribute =
     {.name = "imuTask",
@@ -37,14 +35,8 @@ const osThreadAttr_t imuTaskAttribute =
      .tz_module = 0,
      .reserved = 0};
 
-class IMU : public bsp::IMU_typeC {
-  public:
-    using bsp::IMU_typeC::IMU_typeC;
+extern imu::DMIMU* dm_imu;
 
-  protected:
-    void RxCompleteCallback() final;
-};
-extern IMU* imu;
 void imuTask(void* arg);
 
 void init_imu();

@@ -19,138 +19,92 @@
  ###########################################################*/
 
 #pragma once
+#include <cstdint>
 #include "cmsis_os2.h"
-#include "dji_dbus.h"
-#include "main.h"
-#include "referee_task.h"
-#include "user_define.h"
-#include "utils.h"
-extern remote::DBUS* dbus;
+#include "sbus.h"
+
+#define REMOTE_OS_DELAY 1
+
+namespace seer {
+    constexpr float kRecenterTolerance = 0.05f;      // 云台初始化完成的关节角误差，rad
+    constexpr uint32_t kInitDurationMs = 5000;       // INIT 持续回中的时长，超时即允许离开
+}
+
+namespace controller { struct RefereeRcFrame; }
+
+extern controller::I6x* sbus;
+
+// SBUS 在串口中断中更新，读取帧时保留现有的中断保护；返回 false 表示输入不可用。
+bool read_sbus(controller::I6xState& state);
+
+// 直接读取现有 VT13 接收器；返回 false 表示输入不可用。
+bool read_refereerc(controller::RefereeRcFrame& state);
+
 extern bool turbo_shoot;
-/**
- * @brief Dbus Init
- */
-void init_dbus();
 
-enum ActivateStates {
-    KILLED = 0,
-    ACTIVE = 1,
+// 整车：停用 / 初始化回中 / 手动 / 自动（导航 + 自瞄）/ 故障。
+enum class RobotMode { STOP, INIT, MANUAL, AUTO, FAULT };
+// 底盘：停止 / 跟随 / 小陀螺 / 导航，由整车模式和操作请求派生。
+enum class ChassisMode { STOP, FOLLOW, SPIN, AUTOPILOT };
+// 摩擦轮：停止 / 加速等待 / 就绪，由 shoot_task 更新。
+enum class FrictionMode { STOP, PREPARING, READY };
+// 拨弹：停止 / 单发 / 连发。
+enum class ShootMode { STOP, SINGLE, BURST };
+
+struct RobotState {
+    RobotMode mode = RobotMode::STOP;
+    ChassisMode chassis = ChassisMode::STOP;
+    bool friction_requested = false; // remote 输出开关请求，shoot_task 执行
+    FrictionMode friction = FrictionMode::STOP;
+    ShootMode shoot = ShootMode::STOP;
+    // 整车模式变化时递增，其他任务即使漏读切换当周期，也能发现模式已经变化。
+    uint32_t control_epoch = 0;
+    // 每次进入单发时递增，发射任务用序号识别新请求，避免重复执行同一次单发。
+    uint32_t single_shot_sequence = 0;
 };
-inline const char* activate_states_str(ActivateStates state) {
-    switch (state) {
-        case KILLED:
-            return "KILLED";
-        case ACTIVE:
-            return "ACTIVE";
-        default:
-            return "UNKNOWN";
-    }
+
+// remoteTask 更新控制请求；shootTask 只更新 friction 执行状态。
+extern RobotState robot;
+void UpdateRobotState();
+inline bool robot_running(const RobotState& state) {
+    return state.mode == RobotMode::MANUAL || state.mode == RobotMode::AUTO;
 }
-extern bool is_activate;
 
-enum RemoteMode {
-    REMOTE_MODE_PREPARE = -2,
-    // REMOTE_MODE_KILL = -1,
-    REMOTE_MODE_STOP = 0,
-    REMOTE_MODE_FOLLOW = 1,
-    REMOTE_MODE_SPIN = 2,
-    REMOTE_MODE_ADVANCED = 3,
-    REMOTE_MODE_AUTOPILOT = 4,
-    REMOTE_MODE_AUTOAIM = 5,
-    REMOTE_MODE_MANIPULATE = 6
-};
-inline const char* remote_mode_str(RemoteMode mode) {
+inline const char* robot_mode_str(RobotMode mode) {
     switch (mode) {
-        case REMOTE_MODE_PREPARE:
-            return "PREPARE";
-            break;
-        // case REMOTE_MODE_KILL:
-        //     return "KILL";
-        //     break;
-        case REMOTE_MODE_STOP:
-            return "STOP";
-            break;
-        case REMOTE_MODE_FOLLOW:
-            return "FOLLOW";
-            break;
-        case REMOTE_MODE_SPIN:
-            return "SPIN";
-            break;
-        case REMOTE_MODE_ADVANCED:
-            return "ADVANCED";
-            break;
-        case REMOTE_MODE_AUTOPILOT:
-            return "AUTOPILOT";
-            break;
-        case REMOTE_MODE_AUTOAIM:
-            return "AUTOAIM";
-            break;
-        default:
-            return "UNKNOWN";
-            break;
+        case RobotMode::STOP: return "STOP";
+        case RobotMode::INIT: return "INIT";
+        case RobotMode::MANUAL: return "MANUAL";
+        case RobotMode::AUTO: return "AUTO";
+        case RobotMode::FAULT: return "FAULT";
     }
+    return "UNKNOWN";
 }
-extern RemoteMode remote_mode;
-extern RemoteMode last_remote_mode;
-
-enum ShootFricMode {
-    SHOOT_FRIC_MODE_DISABLE = -1,
-    SHOOT_FRIC_MODE_STOP = 0,
-    SHOOT_FRIC_MODE_PREPARING = 1,
-    SHOOT_FRIC_MODE_PREPARED = 2,
-    SHOOT_FRIC_MODE_SPEEDUP = 3,
-    SHOOT_FRIC_MODE_SPEEDOWN = 4,
-};
-inline const char* shoot_fric_mode_str(ShootFricMode mode) {
+inline const char* chassis_mode_str(ChassisMode mode) {
     switch (mode) {
-        case SHOOT_FRIC_MODE_DISABLE:
-            return "DISABLE";
-            break;
-        case SHOOT_FRIC_MODE_STOP:
-            return "STOP";
-            break;
-        case SHOOT_FRIC_MODE_PREPARING:
-            return "PREPARING";
-            break;
-        case SHOOT_FRIC_MODE_PREPARED:
-            return "PREPARED";
-            break;
-        default:
-            return "UNKNOWN";
-            break;
+        case ChassisMode::STOP: return "STOP";
+        case ChassisMode::FOLLOW: return "FOLLOW";
+        case ChassisMode::SPIN: return "SPIN";
+        case ChassisMode::AUTOPILOT: return "AUTOPILOT";
     }
+    return "UNKNOWN";
 }
-extern ShootFricMode shoot_fric_wheel_mode;
-
-enum ShootMode {
-    SHOOT_MODE_DISABLE = -1,
-    SHOOT_MODE_STOP = 0,
-    SHOOT_MODE_PREPARING = 1,
-    SHOOT_MODE_PREPARED = 2,
-    SHOOT_MODE_SINGLE = 3,
-    SHOOT_MODE_BURST = 4,
-};
-inline const char* shoot_load_mode_str(ShootMode mode) {
+inline const char* friction_mode_str(FrictionMode mode) {
     switch (mode) {
-        case SHOOT_MODE_DISABLE:
-            return "DISABLE";
-            break;
-        case SHOOT_MODE_STOP:
-            return "STOP";
-            break;
-        case SHOOT_MODE_SINGLE:
-            return "SINGLE";
-            break;
-        case SHOOT_MODE_BURST:
-            return "BURST";
-            break;
-        default:
-            return "UNKNOWN";
-            break;
+        case FrictionMode::STOP: return "STOP";
+        case FrictionMode::PREPARING: return "PREPARING";
+        case FrictionMode::READY: return "READY";
     }
+    return "UNKNOWN";
 }
-extern ShootMode shoot_mode;
-extern ShootMode last_shoot_mode;
+inline const char* shoot_mode_str(ShootMode mode) {
+    switch (mode) {
+        case ShootMode::STOP: return "STOP";
+        case ShootMode::SINGLE: return "SINGLE";
+        case ShootMode::BURST: return "BURST";
+    }
+    return "UNKNOWN";
+}
 
 extern osThreadId_t remoteTaskHandle;
 const osThreadAttr_t remoteTaskAttribute =
@@ -163,5 +117,7 @@ const osThreadAttr_t remoteTaskAttribute =
      .priority = (osPriority_t)osPriorityHigh7,
      .tz_module = 0,
      .reserved = 0};
+
 void remoteTask(void* arg);
+
 void init_remote();

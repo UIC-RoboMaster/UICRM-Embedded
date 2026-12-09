@@ -21,9 +21,11 @@
 #include "main.h"
 
 #include "bsp_print.h"
-#include "chassis.h"
+//#include "chassis_data.h"
+#include "chassis_v2.h"
 #include "cmsis_os.h"
-#include "dji_dbus.h"
+#include "dbus.h"
+#include "sbus.h"
 
 bsp::CAN* can = nullptr;
 driver::DjiMotorBase* fl_motor = nullptr;
@@ -31,16 +33,16 @@ driver::DjiMotorBase* fr_motor = nullptr;
 driver::DjiMotorBase* bl_motor = nullptr;
 driver::DjiMotorBase* br_motor = nullptr;
 
-control::Chassis* chassis = nullptr;
-remote::DBUS* dbus = nullptr;
+control::chassis_v2* chassis = nullptr;
+controller::I6x* sbus = nullptr;
+controller::DBUS* dbus = nullptr;
 
 void RM_RTOS_Init() {
     HAL_Delay(200);
 
     bsp::SetHighresClockTimer(&BOARD_TIM_SYS);
 
-    // print_use_uart(&huart1, true, 962100);
-    print_use_rtt();
+    print_use_uart(&huart1, true, 921600);
 
     can = new bsp::CAN(&hcan2, true);
     fl_motor = new driver::Motor3508(can, 0x204);
@@ -80,36 +82,49 @@ void RM_RTOS_Init() {
     br_motor->SetMode(driver::DjiMotorBase::OMEGA);
     br_motor->SetTransmissionRatio(19);
 
-    driver::DjiMotorBase* motors[control::FourWheel::motor_num];
-    motors[control::FourWheel::front_left] = fl_motor;
-    motors[control::FourWheel::front_right] = fr_motor;
-    motors[control::FourWheel::back_left] = bl_motor;
-    motors[control::FourWheel::back_right] = br_motor;
+    control::omni::config chassis_data;
+    chassis_data.motors[control::chassis_v2_wheel::front_left] = fl_motor;
+    chassis_data.motors[control::chassis_v2_wheel::front_right] = fr_motor;
+    chassis_data.motors[control::chassis_v2_wheel::back_left] = bl_motor;
+    chassis_data.motors[control::chassis_v2_wheel::back_right] = br_motor;
+    chassis_data.offset = 0;
+    chassis_data.wheel_radius = 0.076f;
+    chassis = new control::omni(chassis_data);
+    driver::DjiMotorBase::RegisterPreOutputCallback(control::chassis_v2::ApplyPowerLimitWrapper, chassis);
+    chassis->Disable();
 
-    control::chassis_t chassis_data;
-    chassis_data.motors = motors;
-    chassis_data.model = control::CHASSIS_OMNI_WHEEL;
-    chassis = new control::Chassis(chassis_data);
-
-    dbus = new remote::DBUS(&huart3);
+    sbus = new controller::I6x(&huart3);
     HAL_Delay(300);
 }
 
 void RM_RTOS_Default_Task(const void* args) {
     UNUSED(args);
 
-    osDelay(500);  // DBUS initialization needs time
+    osDelay(500);  // SBUS initialization needs time
 
+    uint32_t last_print_ms = 0;
     while (true) {
         const float ratio = 1.0f / 660.0f * 6 * PI;
-        chassis->SetSpeed(dbus->ch0 * ratio, dbus->ch1 * ratio, dbus->ch2 * ratio);
-
-        // Kill switch
-        if (dbus->swl == remote::UP || dbus->swl == remote::DOWN) {
-            RM_ASSERT_TRUE(false, "Operation killed");
+        controller::I6xState rc{};
+        const bool usable = sbus->GetState(rc) && sbus->IsOnline() && !rc.failsafe && !rc.frame_lost;
+        if (usable && rc.sw_d == controller::TwoPositionSwitch::Up) {
+            chassis->SetSpeed(rc.channels[0] * ratio, rc.channels[1] * ratio, rc.channels[4] * ratio);
+            chassis->Enable();
+        } else {
+            chassis->SetSpeed(0, 0, 0);
+            chassis->Disable();
         }
-        chassis->SetPower(false, 30, 20, 60);
+        // TODO: GetFeedback currently checks IsOnline(), not the old 20 ms wheel sample age.
+        const control::chassis_feedback velocity = chassis->GetFeedback();
+        chassis->UpdatePower(false, 0, 0, 0);
         chassis->Update();
+
+        const uint32_t now = HAL_GetTick();
+        if (now - last_print_ms >= 100) {
+            last_print_ms = now;
+            print("Chassis vx=%.3f vy=%.3f m/s xy_valid=%d\r\n",
+                  velocity.vx, velocity.vy, velocity.valid);
+        }
         osDelay(10);
     }
 }

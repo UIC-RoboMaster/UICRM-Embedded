@@ -27,7 +27,6 @@
 #include "public_port.h"
 #include "referee_task.h"
 #include "remote_task.h"
-#include "user_define.h"
 #include "utils.h"
 extern osThreadId_t shootTaskHandle;
 const osThreadAttr_t shootTaskAttribute =
@@ -46,5 +45,6 @@ extern driver::Motor3508* flywheel_right;
 extern driver::Motor2006* steering_motor;
 extern bool jam_notify_flags;
 void shootTask(void* arg);
+void UpdateShoot();
 void init_shoot();
 void kill_shoot();

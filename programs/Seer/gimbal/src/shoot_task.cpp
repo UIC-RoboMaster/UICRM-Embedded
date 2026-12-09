@@ -21,13 +21,14 @@
 #include "shoot_task.h"
 
 #include "shoot_data.h"
+#include "Automata.h"
 
 driver::Motor3508* flywheel_left = nullptr;
 driver::Motor3508* flywheel_right = nullptr;
 
 driver::Motor2006* steering_motor = nullptr;
 
-const float magCapacity = 9;
+const float MagCapacity = 9;
 
 bool jam_notify_flags = false;
 
@@ -36,110 +37,102 @@ void jam_callback(void* args) {
     jam_notify_flags = true;
     float target = motor->GetTarget();
     if (target > motor->GetOutputShaftTheta()) {
-        float prev_target = motor->GetTarget() - 2 * PI / magCapacity;
+        float prev_target = motor->GetTarget() - 2 * PI / MagCapacity;
         motor->SetTarget(prev_target);
     } else {
-        float prev_target = motor->GetTarget() + 2 * PI / magCapacity;
+        float prev_target = motor->GetTarget() + 2 * PI / MagCapacity;
         motor->SetTarget(prev_target);
     }
 }
 
 osThreadId_t shootTaskHandle;
 
-void shootTask(void* arg) {
-    UNUSED(arg);
-    // 初始化完成前保持输出关闭。
-    kill_shoot();
-    osDelay(1000);
-    while (!is_activate) {
-        kill_shoot();
-        osDelay(SHOOT_OS_DELAY);
-    }
-    // 等待IMU初始化
-    while (!imu->DataReady() || !imu->CaliDone()) {
-        kill_shoot();
-        osDelay(SHOOT_OS_DELAY);
-    }
-    //    int last_state = remote::MID;
-    //    int last_state_2 = remote::MID;
-    //    uint8_t shoot_state = 0;
-    //    int shoot_flywheel_offset = 0;
-    //    uint8_t shoot_state_2 = 0;
-    //    uint8_t last_shoot_key = 0;
-    //    uint16_t shoot_time_count = 0;
-    //    bool can_shoot_click = false;
+void UpdateShoot() {
+    static uint32_t friction_started_ms = 0;
+    static uint32_t consumed_single_sequence = robot.single_shot_sequence;
+    static uint32_t previous_epoch = 0;
 
-    float flywheel_target = 0.0;
-    while (true) {
-        osDelay(SHOOT_OS_DELAY);
+    // 摩擦轮：开启后加速 500 ms 即 READY，关闭或整车停用优先。
+    // clang-format off
+    auto off = TRANLOGIC { return !COMPONENT(0).get(); };
+    static auto friction_aut = control::AutomataBuilder<FrictionMode>()
+        .item<control::AutomataInputRaw>(bool{})     // 0：允许开启摩擦轮
+        .item<control::AutomataInputRaw>(uint32_t{}) // 1：已加速时间，ms
+        .transition<FrictionMode::PREPARING, FrictionMode::STOP>(off)
+        .transition<FrictionMode::READY, FrictionMode::STOP>(off)
+        .transition<FrictionMode::STOP, FrictionMode::PREPARING>(off, control::ReverseTag{})
+        .transition<FrictionMode::PREPARING, FrictionMode::READY>(TRANLOGIC {
+            return COMPONENT(1).get() >= 500; // 固定加速等待 500 ms
+        })
+        .build<FrictionMode::STOP>();
+    // clang-format on
 
-        bool shoot_en = is_activate && imu->DataReady() && imu->CaliDone();
+    const RobotState state = robot;
+    bool shoot_en = robot_running(state) && dm_imu->EulerReady() &&
+                    steering_motor->IsOnline() && flywheel_left->IsOnline() && flywheel_right->IsOnline();
 #ifdef HAS_REFEREE
-        shoot_en = shoot_en && referee->game_robot_status.mains_power_shooter_output;
+    shoot_en = shoot_en && referee->game_robot_status.mains_power_shooter_output;
 #endif
-        if (!shoot_en) {
-            // 死了
-            kill_shoot();
-            osDelay(SHOOT_OS_DELAY);
-            continue;
-        }
+    if (robot.friction == FrictionMode::STOP)
+        friction_started_ms = HAL_GetTick();
+    friction_aut.input(std::make_tuple(shoot_en && state.friction_requested,
+                                      HAL_GetTick() - friction_started_ms));
+    robot.friction = friction_aut.state();
 
-        if (!steering_motor->IsEnable()) {
-            steering_motor->Enable();
-        }
-        if (!flywheel_left->IsEnable()) {
-            flywheel_left->Enable();
-        }
-        if (!flywheel_right->IsEnable()) {
-            flywheel_right->Enable();
-        }
+    if (!shoot_en) {
+        kill_shoot();
+        consumed_single_sequence = state.single_shot_sequence;
+        previous_epoch = state.control_epoch;
+        return;
+    }
 
-        switch (shoot_fric_wheel_mode) {
-            case SHOOT_FRIC_MODE_PREPARING:
-                flywheel_target = 120.0f * 2 * PI;
-                shoot_fric_wheel_mode = SHOOT_FRIC_MODE_PREPARED;
-                break;
-            case SHOOT_FRIC_MODE_PREPARED:
-                break;
-            case SHOOT_FRIC_MODE_STOP:
-                flywheel_target = 0.0;
-                break;
-            default:
-                flywheel_target = 0.0;
-                break;
-        }
-        flywheel_left->SetTarget(flywheel_target);
-        flywheel_right->SetTarget(flywheel_target);
+    if (!steering_motor->IsEnable() || state.control_epoch != previous_epoch)
+        steering_motor->Hold(true);
+    previous_epoch = state.control_epoch;
 
-        switch (shoot_mode) {
-            case SHOOT_MODE_PREPARING:
-            case SHOOT_MODE_PREPARED:
-                // 准备就绪，未发射状态
-                // 如果检测到未上膛（刚发射一枚子弹），则回到准备模式
-                if (last_shoot_mode == SHOOT_MODE_BURST)
-                    steering_motor->Hold(true);
-                break;
-            case SHOOT_MODE_SINGLE:
-                // 发射一枚子弹
-                if (last_shoot_mode != SHOOT_MODE_SINGLE) {
-                    if (steering_motor->IsHolding()) {
-                        steering_motor->SetTarget(steering_motor->GetTarget() + 2 * PI / magCapacity, true);
-                    }
-                }
-                break;
-            case SHOOT_MODE_BURST:
-                steering_motor->SetTarget(steering_motor->GetTarget() + 2 * PI / magCapacity, true);
-                break;
-            case SHOOT_MODE_STOP:
-                // 停止发射
-                steering_motor->Hold(true);
-                break;
-            default:
-                break;
-        }
+    const float flywheel_target = state.friction_requested ? seer::kFrictionTargetSpeed : 0;
+    flywheel_left->SetTarget(flywheel_target);
+    flywheel_right->SetTarget(flywheel_target);
+    if (!steering_motor->IsEnable())
+        steering_motor->Enable();
+    if (!flywheel_left->IsEnable())
+        flywheel_left->Enable();
+    if (!flywheel_right->IsEnable())
+        flywheel_right->Enable();
+
+    // 等待期间每周期仍处理关闭和停用，不用一次 osDelay(500) 阻塞任务。
+    if (robot.friction != FrictionMode::READY) {
+        steering_motor->Hold(true);
+        consumed_single_sequence = state.single_shot_sequence;
+        return;
+    }
+    switch (state.shoot) {
+        case ShootMode::SINGLE:
+            if (consumed_single_sequence != state.single_shot_sequence && steering_motor->IsHolding()) {
+                steering_motor->SetTarget(steering_motor->GetTarget() + 2 * PI / MagCapacity, true);
+                consumed_single_sequence = state.single_shot_sequence;
+            }
+            break;
+        case ShootMode::BURST:
+            consumed_single_sequence = state.single_shot_sequence;
+            steering_motor->SetTarget(steering_motor->GetTarget() + 2 * PI / MagCapacity, true);
+            break;
+        case ShootMode::STOP:
+            consumed_single_sequence = state.single_shot_sequence;
+            steering_motor->Hold(true);
+            break;
     }
 }
 
+void shootTask(void* arg) {
+    UNUSED(arg);
+    kill_shoot();
+    osDelay(1000);
+    while (true) {
+        UpdateShoot();
+        osDelay(SHOOT_OS_DELAY);
+    }
+}
 void init_shoot() {
     flywheel_left = new driver::Motor3508(can2, left_flywheel_id);
     flywheel_right = new driver::Motor3508(can2, right_flywheel_id);
@@ -153,7 +146,6 @@ void init_shoot() {
     flywheel_right->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED);
 
     steering_motor = new driver::Motor2006(can2, steering_id);
-
     steering_motor->SetTransmissionRatio(36);
     steering_motor->ReInitPID(steering_theta_pid_init, driver::DjiMotorBase::THETA);
     steering_motor->ReInitPID(steering_omega_pid_init, driver::DjiMotorBase::OMEGA);

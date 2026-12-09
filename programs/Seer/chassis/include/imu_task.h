@@ -50,16 +50,3 @@ extern IMU* imu;
 void imuTask(void* arg);
 
 void init_imu();
-
-struct ImuSample {
-    float gyro[3] = {};
-    float angle[3] = {};  // yaw, pitch, roll
-    uint32_t sample_ms = 0;
-    bool warmed_up = false;
-    bool calibrated = false;
-    bool valid = false;
-};
-
-// Copies one complete sample; the caller decides how long it remains usable.
-ImuSample get_imu_sample();
-

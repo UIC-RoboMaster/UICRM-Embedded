@@ -22,12 +22,24 @@
 #include "pid.h"
 #include "utils.h"
 
+#define SHOOT_OS_DELAY 1
+#define SHOOT_REFEREE 1
+
+namespace seer {
+    constexpr float kFrictionTargetSpeed = 100.0f * 6.28318530718f;  // rad/s
+}
+
+// shoot
+constexpr uint16_t left_flywheel_id = 0x202;
+constexpr uint16_t right_flywheel_id = 0x201;
+constexpr uint16_t steering_id = 0x203;
+
 // left / right fric motor
 const control::ConstrainedPID::PID_Init_t flywheel_omega_pid_init = {
-    .kp = 150,
+    .kp = 300,
     .ki = 0.03,
     .kd = 1,
-    .max_out = 30000,
+    .max_out = 16384,
     .max_iout = 10000,
     .deadband = 0,                                          // 死区
     .A = 3 * PI,                                            // 变速积分所能达到的最大值为A+B
@@ -61,10 +73,10 @@ const control::ConstrainedPID::PID_Init_t steering_omega_pid_init = {
 };
 
 const control::ConstrainedPID::PID_Init_t steering_theta_pid_init = {
-    .kp = 30,
+    .kp = 50,
     .ki = 0,
     .kd = 300,
-    .max_out = 4 * PI,
+    .max_out = 5 * PI,
     .max_iout = 0.25 * PI,
     .deadband = 0,                                        // 死区
     .A = 0,                                               // 变速积分所能达到的最大值为A+B

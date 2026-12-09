@@ -21,8 +21,7 @@
 #pragma once
 #include "DjiMotorBase.h"
 #include "bsp_can.h"
-#include "can_bridge.h"
-#include "chassis.h"
+#include "chassis_v2.h"
 #include "cmsis_os2.h"
 #include "gimbal_task.h"
 #include "imu_task.h"
@@ -31,6 +30,9 @@
 #include "referee_task.h"
 #include "remote_task.h"
 #include "utils.h"
+
+#define CHASSIS_OS_DELAY 5
+
 extern osThreadId_t chassisTaskHandle;
 const osThreadAttr_t chassisTaskAttribute =
     {.name = "chassisTask",
@@ -42,14 +44,36 @@ const osThreadAttr_t chassisTaskAttribute =
      .priority = (osPriority_t)osPriorityAboveNormal,
      .tz_module = 0,
      .reserved = 0};
+
 void chassisTask(void* arg);
+
 void init_chassis();
+
 void kill_chassis();
+
+// Fresh, valid measured feedback; clears state when unavailable.
+bool get_chassis_feedback(control::chassis_state& state);
+
+// Raw diagnostics retain fault flags that get_chassis_feedback deliberately rejects.
+struct ChassisLinkStatus {
+    bool initialized = false;
+    bool heartbeat_online = false;
+    uint32_t heartbeat_sequence = 0;  // 0x81：底盘心跳序号，未接收或超时清零
+    uint32_t chassis_uptime_ms = 0;   // 0x81：底盘开机时间，未接收或超时清零
+    bool feedback_fresh = false;
+    control::chassis_state feedback{};
+    uint8_t motors_online = 0;
+    uint8_t status_flags = 0;
+};
+
+ChassisLinkStatus get_chassis_link_status();
 
 extern float chassis_vx;
 extern float chassis_vy;
 extern float chassis_vt;
+
 extern bool chassis_boost_flag;
+
 const float chassis_vx_max = 660.0f;
 const float chassis_vy_max = 660.0f;
 const float chassis_vz_max = 660.0f;

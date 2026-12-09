@@ -34,9 +34,12 @@
 #include "public_port.h"
 #include "referee_task.h"
 #include "remote_task.h"
-#include "user_define.h"
 #include "user_interface.h"
 #include "utils.h"
+
+#define UI_OS_DELAY 40
+#define ENABLE_UI 0
+
 extern osThreadId_t uiTaskHandle;
 const osThreadAttr_t uiTaskAttribute =
     {.name = "uiTask",

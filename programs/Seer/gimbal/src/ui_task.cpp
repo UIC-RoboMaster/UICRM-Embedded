@@ -40,7 +40,7 @@ void uiTask(void* arg) {
     UNUSED(arg);
 
     osDelay(1500);
-    while (!is_activate) {
+    while (!robot_running(robot)) {
         osDelay(UI_OS_DELAY);
     }
     while (!referee->IsOnline()) {
@@ -115,8 +115,9 @@ void uiTask(void* arg) {
     float relative_angle = 0;
     float pitch_angle = 0;
     float power_percent = 1;
-    RemoteMode last_mode = REMOTE_MODE_SPIN;
-    ShootFricMode last_fric_mode = SHOOT_FRIC_MODE_STOP;
+    RobotMode last_mode = RobotMode::STOP;
+    ChassisMode last_chassis = ChassisMode::STOP;
+    FrictionMode last_fric_mode = FrictionMode::STOP;
     BoolEdgeDetector* boostEdgeDetector = new BoolEdgeDetector(false);
     BoolEdgeDetector* turboShootDetector = new BoolEdgeDetector(false);
     BoolEdgeDetector* c_edge = new BoolEdgeDetector(false);
@@ -129,11 +130,12 @@ void uiTask(void* arg) {
     BoolEdgeDetector* yaw_motor_check_edge = new BoolEdgeDetector(false);
     BoolEdgeDetector* pitch_motor_check_edge = new BoolEdgeDetector(false);
     BoolEdgeDetector* steer_motor_check_edge = new BoolEdgeDetector(false);
-    BoolEdgeDetector* dbus_edge = new BoolEdgeDetector(false);
-    BoolEdgeDetector* imu_cali_edge = new BoolEdgeDetector(false);
-    BoolEdgeDetector* imu_temp_edge = new BoolEdgeDetector(false);
+    BoolEdgeDetector* sbus_edge = new BoolEdgeDetector(false);
+    BoolEdgeDetector* imu_ready_edge = new BoolEdgeDetector(false);
+    BoolEdgeDetector* imu_offline_edge = new BoolEdgeDetector(false);
     BoolEdgeDetector* shoot_jam_edge = new BoolEdgeDetector(false);
     while (true) {
+        const RobotState state = robot;
         // Update chassis GUI
         relative_angle = wrap<float>(gimbal->getUpperYawByMotor() + gimbal->getLowerYawByMotor(), -PI, PI);
         pitch_angle = pitch_motor->GetThetaDelta(gimbal_param->pitch_offset_);
@@ -146,27 +148,31 @@ void uiTask(void* arg) {
         osDelay(UI_OS_DELAY);
 
         // Update Gimbal GUI
-        gimbalGUI->Update(pitch_diff * 200, -yaw_diff * 200, pitch_angle, relative_angle, imu->CaliDone());
+        gimbalGUI->Update(pitch_diff * 200, -yaw_diff * 200, pitch_angle, relative_angle, dm_imu->EulerReady());
         osDelay(UI_OS_DELAY);
 
         // Update current mode GUI
-        if (remote_mode != last_mode) {
+        if (state.mode != last_mode || state.chassis != last_chassis) {
             char modeStr[30];
-            switch (remote_mode) {
-                case REMOTE_MODE_STOP:
+            switch (state.mode) {
+                case RobotMode::STOP:
                     strcpy(modeStr, "STOP MODE     ");
                     modeColor = UI_Color_Purplish_red;
                     break;
-                case REMOTE_MODE_FOLLOW:
-                    strcpy(modeStr, "FOLLOW MODE   ");
-                    modeColor = UI_Color_Green;
-                    break;
-                case REMOTE_MODE_SPIN:
-                    strcpy(modeStr, "SPIN MODE     ");
+                case RobotMode::INIT:
+                    strcpy(modeStr, "INIT MODE     ");
                     modeColor = UI_Color_Orange;
                     break;
-                case REMOTE_MODE_ADVANCED:
-                    strcpy(modeStr, "ADVANCED MODE ");
+                case RobotMode::FAULT:
+                    strcpy(modeStr, "FAULT MODE    ");
+                    modeColor = UI_Color_Purplish_red;
+                    break;
+                case RobotMode::MANUAL:
+                    strcpy(modeStr, state.chassis == ChassisMode::SPIN ? "MANUAL SPIN   " : "MANUAL FOLLOW ");
+                    modeColor = UI_Color_Green;
+                    break;
+                case RobotMode::AUTO:
+                    strcpy(modeStr, "AUTO MODE     ");
                     modeColor = UI_Color_Green;
                     break;
                 default:
@@ -180,9 +186,9 @@ void uiTask(void* arg) {
         }
 
         // Update wheel status GUI
-        if (last_fric_mode != shoot_fric_wheel_mode) {
-            char* wheelStr = shoot_fric_wheel_mode == SHOOT_FRIC_MODE_PREPARED ? wheelOnStr : wheelOffStr;
-            uint32_t wheelColor = shoot_fric_wheel_mode == SHOOT_FRIC_MODE_PREPARED ? UI_Color_Pink : UI_Color_Green;
+        if (last_fric_mode != state.friction) {
+            char* wheelStr = state.friction == FrictionMode::READY ? wheelOnStr : wheelOffStr;
+            uint32_t wheelColor = state.friction == FrictionMode::READY ? UI_Color_Pink : UI_Color_Green;
             wheelGUI->Update(wheelStr, wheelColor);
             osDelay(UI_OS_DELAY);
         }
@@ -198,8 +204,9 @@ void uiTask(void* arg) {
             shootUnlockGUI->Update(turboshootstr, UI_Color_Pink);
             osDelay(UI_OS_DELAY);
         }
-        last_mode = remote_mode;
-        last_fric_mode = shoot_fric_wheel_mode;
+        last_mode = state.mode;
+        last_chassis = state.chassis;
+        last_fric_mode = state.friction;
 
         // Update self-diagnosis messages
         {
@@ -210,9 +217,10 @@ void uiTask(void* arg) {
             yaw_motor_check_edge->input(upper_yaw_motor->IsOnline() && lower_yaw_motor->IsOnline());
             pitch_motor_check_edge->input(pitch_motor->IsOnline());
             // steer_motor_check_edge->input(steering_motor->IsOnline());
-            dbus_edge->input(dbus->IsOnline());
-            imu_cali_edge->input(imu->CaliDone());
-            imu_temp_edge->input(true);
+            controller::I6xState rc{};
+            sbus_edge->input(read_sbus(rc));
+            imu_ready_edge->input(dm_imu->EulerReady());
+            imu_offline_edge->input(!dm_imu->EulerReady());
             shoot_jam_edge->input(jam_notify_flags);
             if (fl_motor_check_edge->negEdge()) {
                 strcpy(diagStr, "FL MOTOR OFFLINE     ");
@@ -242,16 +250,16 @@ void uiTask(void* arg) {
                 strcpy(diagStr, "STEER MOTOR OFFLINE  ");
                 diagGUI->Update(diagStr, UI_Delay, UI_Color_Pink);
             }
-            if (dbus_edge->negEdge()) {
-                strcpy(diagStr, "DBUS OFFLINE         ");
+            if (sbus_edge->negEdge()) {
+                strcpy(diagStr, "SBUS OFFLINE         ");
                 diagGUI->Update(diagStr, UI_Delay, UI_Color_Pink);
             }
-            if (imu_cali_edge->posEdge()) {
-                strcpy(diagStr, "IMU CALIBRATION DONE");
+            if (imu_ready_edge->posEdge()) {
+                strcpy(diagStr, "IMU ATTITUDE READY ");
                 diagGUI->Update(diagStr, UI_Delay, UI_Color_Green);
             }
-            if (imu_temp_edge->posEdge()) {
-                strcpy(diagStr, "IMU TEMP NOT SAFE   ");
+            if (imu_offline_edge->posEdge()) {
+                strcpy(diagStr, "IMU ATTITUDE LOST  ");
                 diagGUI->Update(diagStr, UI_Delay, UI_Color_Pink);
             }
             if (shoot_jam_edge->posEdge()) {
@@ -262,11 +270,10 @@ void uiTask(void* arg) {
         }
 
         // clear self-diagnosis messages
-        if (dbus->IsOnline()) {
-            v_edge->input(dbus->keyboard.bit.V);
-        } else {
-            v_edge->input(refereerc->remote_control.keyboard.bit.V);
-        }
+        controller::I6xState rc{};
+        controller::RefereeRcFrame vt13{};
+        const bool use_vt13 = !read_sbus(rc) && read_refereerc(vt13);
+        v_edge->input(use_vt13 && vt13.keyboard.bit.V);
 
         if (v_edge->posEdge()) {
             osDelay(110);
@@ -310,7 +317,7 @@ void uiTask(void* arg) {
             osDelay(110);
             gimbalGUI->Init2();
             osDelay(110);
-            crossairGui->Init(-70, -540, -540, -540, -540, -84);
+            crossairGui->Init();
             osDelay(110);
             batteryGUI->Init();
             osDelay(110);
@@ -336,11 +343,7 @@ void uiTask(void* arg) {
             osDelay(110);
             continue;
         }
-        if (dbus->IsOnline()) {
-            c_edge->input(dbus->keyboard.bit.C);
-        } else {
-            c_edge->input(refereerc->remote_control.keyboard.bit.C);
-        }
+        c_edge->input(use_vt13 && vt13.keyboard.bit.C);
         if (c_edge->posEdge()) {
             diagGUI->Clear(UI_Delay);
         }

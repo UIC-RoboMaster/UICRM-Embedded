@@ -24,14 +24,16 @@
 #include "buzzer_notes.h"
 #include "buzzer_task.h"
 #include "cmsis_os2.h"
-#include "dual_yaw_gimbal.h"
+#include "gimbal_DoubleYaw.h"
 #include "gimbal_data.h"
 #include "imu_task.h"
 #include "main.h"
 #include "public_port.h"
 #include "remote_task.h"
 #include "shoot_task.h"
-#include "user_define.h"
+
+#define GIMBAL_OS_DELAY 1
+
 extern osThreadId_t gimbalTaskHandle;
 const osThreadAttr_t gimbalTaskAttribute =
     {.name = "gimbalTask",
@@ -45,11 +47,16 @@ const osThreadAttr_t gimbalTaskAttribute =
      .reserved = 0};
 
 void gimbalTask(void* arg);
-extern control::Dual_Yaw_Gimbal* gimbal;
+
+extern control::Gimbal_DoubleYaw* gimbal;
+extern control::gimbal_DoubleYaw_data_t* gimbal_param;
+
 extern driver::Motor6020* pitch_motor;
 extern driver::Motor6020* upper_yaw_motor;
 extern driver::Motor6020* lower_yaw_motor;
-extern control::dual_yaw_gimbal_data_t* gimbal_param;
+
 extern float pitch_diff, yaw_diff;
+
 void init_gimbal();
+
 void kill_gimbal();
