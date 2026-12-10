@@ -24,6 +24,7 @@
 #include "chassis.h"
 #include "cmsis_os.h"
 #include "dbus.h"
+#include "bsp_os.h"
 
 bsp::CAN* can = nullptr;
 driver::DjiMotorBase* fl_motor = nullptr;
@@ -35,6 +36,7 @@ control::Chassis* chassis = nullptr;
 controller::DBUS* dbus = nullptr;
 
 void RM_RTOS_Init() {
+    bsp::SetHighresClockTimer(&BOARD_TIM_SYS);
     HAL_Delay(200);
     print_use_uart(&huart1);
     can = new bsp::CAN(&hcan1, true);
@@ -96,20 +98,21 @@ void RM_RTOS_Default_Task(const void* args) {
     UNUSED(args);
 
     osDelay(500);  // DBUS initialization needs time
+    const float ratio = 1.0f / 660.0f * 6 * PI;
 
     while (true) {
         controller::DbusFrame dbus_state{};
-        dbus->GetState(dbus_state);
-
-        const float ratio = 1.0f / 660.0f * 6 * PI;
-        chassis
-            ->SetSpeed(dbus_state.channels[0] * ratio, dbus_state.channels[1] * ratio, dbus_state.channels[2] * ratio);
-
-        // Kill switch
-        if (dbus_state.left_switch == Up || dbus_state.left_switch == Down) {
-            RM_ASSERT_TRUE(false, "Operation killed");
+        if (dbus->GetState(dbus_state) && dbus->IsOnline() && dbus_state.left_switch == Mid) {
+            chassis->SetSpeed(
+                dbus_state.channels[0] * ratio,
+                dbus_state.channels[1] * ratio,
+                dbus_state.channels[2] * ratio
+            );
+            chassis->SetPower(false, 30, 20, 60);
+            chassis->Enable();
+        } else {
+            chassis->Disable();
         }
-        chassis->SetPower(false, 30, 20, 60);
         chassis->Update();
         osDelay(10);
     }

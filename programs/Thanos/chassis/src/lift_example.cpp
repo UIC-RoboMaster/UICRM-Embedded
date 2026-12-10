@@ -58,11 +58,11 @@ void RM_RTOS_Init() {
     };
 
     LeftLift_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
-    LeftLift_motor->SetMode(driver::DjiMotorBase::OMEGA);
+    LeftLift_motor->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED);
     LeftLift_motor->SetTransmissionRatio(19);
 
     RightLift_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
-    RightLift_motor->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED);
+    RightLift_motor->SetMode(driver::DjiMotorBase::OMEGA);
     RightLift_motor->SetTransmissionRatio(19);
 
     LeftLift_motor->Disable();
