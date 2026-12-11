@@ -101,3 +101,10 @@ uicrm_add_board_specific_library(BulletExchanger_F103_drivers
         INCLUDES ${DRIVER_INCLUDES}
         DEPENDS BulletExchanger_F103_platform BulletExchanger_F103_algorithm)
 target_include_directories(BulletExchanger_F103_drivers PUBLIC ${DRIVER_INCLUDES})
+
+uicrm_add_board_specific_library(F334_SCPW_general_drivers
+        TARGET F334_SCPW_general
+        SOURCES ${DRIVER_SOURCES}
+        INCLUDES ${DRIVER_INCLUDES}
+        DEPENDS F334_SCPW_general_platform F334_SCPW_general_algorithm)
+target_include_directories(F334_SCPW_general_drivers PUBLIC ${DRIVER_INCLUDES})

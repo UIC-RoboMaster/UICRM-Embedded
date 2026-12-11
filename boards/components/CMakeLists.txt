@@ -45,3 +45,10 @@ uicrm_add_board_specific_library(BulletExchanger_F103_components
         INCLUDES ${COMPONENTS_INCLUDES}
         DEPENDS BulletExchanger_F103_drivers BulletExchanger_F103_algorithm BulletExchanger_F103_platform)
 target_include_directories(BulletExchanger_F103_components PUBLIC ${COMPONENTS_INCLUDES})
+
+uicrm_add_board_specific_library(F334_SCPW_general_components
+        TARGET F334_SCPW_general
+        SOURCES ${COMPONENTS_SOURCES}
+        INCLUDES ${COMPONENTS_INCLUDES}
+        DEPENDS F334_SCPW_general_drivers F334_SCPW_general_algorithm F334_SCPW_general_platform)
+target_include_directories(F334_SCPW_general_components PUBLIC ${COMPONENTS_INCLUDES})
