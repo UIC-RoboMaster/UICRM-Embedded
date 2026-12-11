@@ -52,13 +52,16 @@
 /* Entry Point */
 ENTRY(Reset_Handler)
 
-/* Highest address of the user mode stack */
-_estack = ORIGIN(RAM) + LENGTH(RAM);    /* end of RAM */
+/* Main (MSP) stack lives at the top of CCMRAM to save SRAM.
+   It is used by main() before the scheduler starts and by all ISRs afterwards.
+   CCMRAM is not DMA accessible: never pass stack buffers from main()/RM_RTOS_Init
+   or ISRs to DMA. Task stacks are allocated from the FreeRTOS heap in SRAM. */
+_estack = ORIGIN(CCMRAM) + LENGTH(CCMRAM);    /* end of CCMRAM */
 _sstack = _estack - _Min_Stack_Size;
-/* Generate a link error if heap and stack don't fit into RAM */
+/* Generate a link error if heap and stack don't fit */
 /* malloc/new use the 6144-byte FreeRTOS heap; no separate C heap is needed. */
 _Min_Heap_Size = 0;
-_Min_Stack_Size = 0x200; /* main/interrupt stack; task stacks use the RTOS heap */
+_Min_Stack_Size = 0x400; /* main/interrupt stack */
 
 /* Specify the memory areas */
 MEMORY
@@ -197,16 +200,24 @@ SECTIONS
     __bss_end__ = _ebss;
   } >RAM
 
-  /* User_heap_stack section, used to check that there is enough RAM left */
-  ._user_heap_stack :
+  /* User_heap section, used to check that there is enough RAM left */
+  ._user_heap :
   {
     . = ALIGN(8);
     PROVIDE ( end = . );
     PROVIDE ( _end = . );
     . = . + _Min_Heap_Size;
-    . = . + _Min_Stack_Size;
     . = ALIGN(8);
   } >RAM
+
+  /* Main stack reservation at the top of CCMRAM, after .ccmram */
+  ._user_stack (NOLOAD) :
+  {
+    . = ALIGN(8);
+    . = . + _Min_Stack_Size;
+    . = ALIGN(8);
+  } >CCMRAM
+  ASSERT(_eccmram + _Min_Stack_Size <= _estack, "CCMRAM overflow: .ccmram + main stack exceed 4KB")
 
 
 
