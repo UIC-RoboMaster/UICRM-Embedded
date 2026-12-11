@@ -1,0 +1,7 @@
+# Copyright (c) 2023-2024 BNU-HKBU UIC RoboMaster. GPL-3.0-or-later.
+serial = "ZR-095A70F7"
+revision = 0
+note = "UID 80070020 4B524319 20303336；尚未实测校准，当前继承理论值。"
+# 完成校准后增加 revision，并在下面仅添加覆盖项。
+[calibration]
+[tuning]

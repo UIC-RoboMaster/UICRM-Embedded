@@ -1,0 +1,29 @@
+# Copyright (c) 2023-2024 BNU-HKBU UIC RoboMaster. GPL-3.0-or-later.
+# 物理量 = gain * 单次 12bit 平均 ADC 码 + bias。
+# 电压：90.9k/10k 分压，跟随器，3.3/4095*10.09 V/code。
+[calibration.v_a]
+gain = 0.008131135531135531
+bias = 0.0
+[calibration.v_b]
+gain = 0.008131135531135531
+bias = 0.0
+# INA240A1 20V/V，2mΩ，REF=1.65V；3.3/4095/0.04 A/code。
+# i_referee 正方向：裁判系统 → A 侧。
+[calibration.i_referee]
+gain = 0.020146520146520145
+bias = -41.25
+# i_a / i_b 正方向：A → B；i_b 传感器反向。
+[calibration.i_a]
+gain = 0.020146520146520145
+bias = -41.25
+[calibration.i_b]
+gain = -0.020146520146520145
+bias = 41.25
+[tuning]
+max_cap_voltage = 28.8 # V，电容能量满量程
+default_referee_power = 37.0 # W，未收到命令或通信超时
+comm_timeout_ms = 500 # ms
+adc_filter_alpha = 0.5 # 电流一阶滤波：alpha*本次+(1-alpha)*上次
+ntc_over_temp_raw = 180 # 单次平均 ADC 码，低于此值触发
+ntc_recover_raw = 200 # 单次平均 ADC 码，高于此值恢复
+buzzer_duty_percent = 3 # %，1..50
