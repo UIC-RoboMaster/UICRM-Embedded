@@ -59,3 +59,10 @@ uicrm_add_board_specific_library(BulletExchanger_F103_algorithm
         INCLUDES ${ALGORITHM_INCLUDES}
         DEPENDS BulletExchanger_F103_platform)
 target_include_directories(BulletExchanger_F103_algorithm PUBLIC ${ALGORITHM_INCLUDES})
+
+uicrm_add_board_specific_library(F334_SCPW_general_algorithm
+        TARGET F334_SCPW_general
+        SOURCES ${ALGORITHM_SOURCES}
+        INCLUDES ${ALGORITHM_INCLUDES}
+        DEPENDS F334_SCPW_general_platform)
+target_include_directories(F334_SCPW_general_algorithm PUBLIC ${ALGORITHM_INCLUDES})
