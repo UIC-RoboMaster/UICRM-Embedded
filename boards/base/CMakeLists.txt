@@ -17,3 +17,4 @@ add_subdirectory(F103_Nano_general)
 
 add_subdirectory(DM_MC02_general)
 add_subdirectory(BulletExchanger_F103)
+add_subdirectory(F334_SCPW_general)
