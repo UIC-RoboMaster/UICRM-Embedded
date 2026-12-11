@@ -85,13 +85,14 @@ namespace bsp {
         ptr_map[hcan] = this;
     }
 
-    int CAN::RegisterRxCallback(uint32_t std_id, can_rx_callback_t callback, void* args) {
+    int CAN::RegisterRxCallback(uint32_t std_id, can_rx_callback_t callback, void* args, uint8_t expected_dlc) {
         // int callback_id = std_id - start_id_;
 
         if (callback_count_ >= MAX_CAN_DEVICES)
             return -1;
 
         rx_args_[callback_count_] = args;
+        rx_expected_dlc_[callback_count_] = expected_dlc;
         rx_callbacks_[callback_count_] = callback;
         id_to_index_[std_id] = callback_count_;
         callback_count_++;
@@ -200,6 +201,9 @@ namespace bsp {
         if (it == id_to_index_.end())
             return;
         callback_id = it->second;
+        if (rx_expected_dlc_[callback_id] != 0 &&
+            (header.DLC != rx_expected_dlc_[callback_id] || header.RTR != CAN_RTR_DATA))
+            return;
         // find corresponding callback
         if (rx_callbacks_[callback_id])
             rx_callbacks_[callback_id](data, rx_args_[callback_id]);

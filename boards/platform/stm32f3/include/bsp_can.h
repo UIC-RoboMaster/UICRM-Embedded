@@ -109,7 +109,10 @@ namespace bsp {
          *
          * @return return 0 if success, -1 if invalid std_id
          */
-        int RegisterRxCallback(uint32_t std_id, can_rx_callback_t callback, void* args = NULL);
+        // expected_dlc=0 preserves existing behavior; nonzero also requires a data frame.
+        int RegisterRxCallback(
+            uint32_t std_id, can_rx_callback_t callback, void* args = NULL, uint8_t expected_dlc = 0
+        );
 
         /**
          * @brief 注册CAN接收回调函数
@@ -202,6 +205,7 @@ namespace bsp {
 
         can_rx_callback_t rx_callbacks_[MAX_CAN_DEVICES] = {0};
         void* rx_args_[MAX_CAN_DEVICES] = {NULL};
+        uint8_t rx_expected_dlc_[MAX_CAN_DEVICES] = {0};
 
         std::unordered_map<uint16_t, uint8_t> id_to_index_;
         uint8_t callback_count_ = 0;
