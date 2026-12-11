@@ -122,8 +122,11 @@ namespace driver {
          * @param channel    timer channel associated with the timer choose from [1,
          * 2, 3, 4]
          * @param clock_freq clock frequency associated with the timer
+         * @param duty_percent pwm duty cycle in percent, range [1, 50], defaults to 50.
+         *                   Lower duty lowers the volume: the fundamental tone amplitude is
+         *                   proportional to sin(pi * duty), e.g. 11% gives about 1/3 of 50%.
          */
-        Buzzer(TIM_HandleTypeDef* htim, uint32_t channel, uint32_t clock_freq);
+        Buzzer(TIM_HandleTypeDef* htim, uint32_t channel, uint32_t clock_freq, uint32_t duty_percent = 50);
 
         /**
          * @brief 唱一个音符
@@ -169,6 +172,8 @@ namespace driver {
       private:
         /* pwm instance associated with the buzzer */
         bsp::PWM pwm_;
+        /* pwm duty cycle in percent, in [1, 50] */
+        uint32_t duty_percent_;
     };
 
 }  // namespace driver

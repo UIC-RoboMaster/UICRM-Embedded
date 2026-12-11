@@ -22,8 +22,13 @@
 
 namespace driver {
 
-    Buzzer::Buzzer(TIM_HandleTypeDef* htim, uint32_t channel, uint32_t clock_freq)
+    Buzzer::Buzzer(TIM_HandleTypeDef* htim, uint32_t channel, uint32_t clock_freq, uint32_t duty_percent)
         : pwm_(htim, channel, clock_freq, 0, 0) {
+        if (duty_percent < 1)
+            duty_percent = 1;
+        if (duty_percent > 50)
+            duty_percent = 50;
+        duty_percent_ = duty_percent;
         pwm_.Start();
     }
 
@@ -34,7 +39,7 @@ namespace driver {
         }
         if (note != BuzzerNote::Finish) {
             pwm_.SetFrequency(static_cast<uint32_t>(note));
-            pwm_.SetPulseWidth(1000000 / static_cast<uint32_t>(note) / 2);
+            pwm_.SetPulseWidth(1000000 / static_cast<uint32_t>(note) * duty_percent_ / 100);
         }
     }
 
