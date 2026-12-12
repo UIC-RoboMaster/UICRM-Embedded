@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "DjiMotorBase.h"
+#include "CanMotorBase.h"
 #include "pid.h"
 #include "utils.h"
 
@@ -56,8 +56,8 @@ namespace control {
      * @brief structure used when gimbal instance is initialized
      */
     typedef struct {
-        driver::DjiMotorBase* pitch_motor; /* pitch motor instance */
-        driver::DjiMotorBase* yaw_motor;   /* yaw motor instance   */
+        driver::CanMotorBase* pitch_motor; /* pitch motor instance */
+        driver::CanMotorBase* yaw_motor;   /* yaw motor instance   */
         gimbal_data_t data;                /* gimbal related constants */
     } gimbal_t;
 
@@ -187,8 +187,8 @@ namespace control {
 
       private:
         // acquired from user
-        driver::DjiMotorBase* pitch_motor_ = nullptr;
-        driver::DjiMotorBase* yaw_motor_ = nullptr;
+        driver::CanMotorBase* pitch_motor_ = nullptr;
+        driver::CanMotorBase* yaw_motor_ = nullptr;
 
         // pitch and yaw constants
         gimbal_data_t data_;
