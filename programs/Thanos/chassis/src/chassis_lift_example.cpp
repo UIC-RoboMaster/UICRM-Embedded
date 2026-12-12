@@ -144,6 +144,8 @@ void RM_RTOS_Default_Task(const void* args) {
 
         const bool remote_online = dbus->GetState(dbus_state) && dbus->IsOnline();
         const bool chassis_active = remote_online && dbus_state.left_switch == Mid;
+        const bool front_drive_active = remote_online && dbus_state.left_switch == Down &&
+                                        fl_motor->IsOnline() && fr_motor->IsOnline();
 
         if (!remote_online ||
             (dbus_state.left_switch != Mid && dbus_state.left_switch != Down) ||
@@ -177,10 +179,6 @@ void RM_RTOS_Default_Task(const void* args) {
             lift_was_moving = lift_moving;
         }
 
-        if (!chassis_active) {
-            chassis->Disable();
-            chassis->Update();
-        }
         if (!lift_active) {
             LeftLift_motor->Disable();
             RightLift_motor->Disable();
@@ -195,6 +193,20 @@ void RM_RTOS_Default_Task(const void* args) {
             chassis->SetPower(false, 30, 20, 60);
             chassis->Enable();
             chassis->Update();
+        } else {
+            chassis->Disable();
+            if (front_drive_active) {
+                bl_motor->Disable();
+                br_motor->Disable();
+
+                const float front_speed = dbus_state.channels[1] * chassis_ratio;
+                fl_motor->SetTarget(front_speed);
+                fr_motor->SetTarget(-front_speed);
+                fl_motor->Enable();
+                fr_motor->Enable();
+            } else {
+                chassis->Update();
+            }
         }
 
         if (lift_active) {
