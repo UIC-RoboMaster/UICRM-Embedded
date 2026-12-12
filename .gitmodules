@@ -1,0 +1,3 @@
+[submodule "tools/Navigatool"]
+	path = tools/Navigatool
+	url = https://github.com/UIC-RoboMaster/Navigatool.git
