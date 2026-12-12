@@ -131,9 +131,11 @@ void gimbalTask(void* arg) {
 
         // 根据遥控器输入计算目标角度，并且进行限幅
         pitch_target = pitch_ratio;
-        // clip<float>(pitch_ratio,-gimbal_param->pitch_max_, gimbal_param->pitch_max_);
+        clip<float>(pitch_ratio,-gimbal_param->pitch_max_, gimbal_param->pitch_max_);
         yaw_target = wrap<float>(yaw_ratio, -gimbal_param->yaw_max_, gimbal_param->yaw_max_);
-
+        pitch_target = clip<float>(pitch_ratio,-gimbal_param->pitch_max_,gimbal_param->pitch_max_);
+        yaw_diff = wrap<float>(yaw_target, -PI, PI);
+        pitch_diff = clip<float>(pitch_target, -PI, PI);
         // pitch_diff
         // yaw_diff
         //
@@ -171,7 +173,7 @@ void gimbalTask(void* arg) {
 void init_gimbal() {
         static constexpr float MIT_KP = 13.8f;
         static constexpr float MIT_KD = 0.88f;
-        static constexpr float POS_VEL_OMEGA = 5.0f;
+        static constexpr float POS_VEL_OMEGA = 10.0f;
         yaw = new driver::DMMotor4310(can1, 0x0, 0x1, driver::DmControlMode::POS_VEL);
         pitch = new driver::DMMotor4310(can2, 0x0, 0x2, driver::DmControlMode::MIT);
         pitch->Enable();
@@ -180,8 +182,8 @@ void init_gimbal() {
         pitch->SetTarget(0.0f);
         pitch->SetMitParams(1.36f, MIT_KP, MIT_KD, 0.0f); //无炮管
         //pitch->SetMitParams(1.36f, MIT_KP, MIT_KD, -5.46f); //有炮管
-        yaw->SetTarget(POS_VEL_OMEGA);
-        yaw->SetPosParams(0.0f);
+        yaw->SetTarget(0.0f);
+        yaw->SetPosParams(POS_VEL_OMEGA);
         HAL_Delay(1000);
 
     // 初始化云台对象

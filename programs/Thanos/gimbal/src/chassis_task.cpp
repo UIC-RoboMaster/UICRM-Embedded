@@ -113,7 +113,7 @@ void chassisTask(void* arg) {
 
         // 计算底盘相对云台的角度差（用于底盘跟随控制）
         // yaw电机角度：云台相对底盘的机械角度（归一化到 [-PI, PI]）
-        float gimbal_relative_angle = wrap<float>(yaw_motor->GetTheta() - gimbal_param->yaw_offset_, -PI, PI);
+        float gimbal_relative_angle = wrap<float>(yaw->GetTheta() - gimbal_param->yaw_offset_, -PI, PI);
         // IMU角度：云台当前实际朝向（相对零点）
         float gimbal_current_angle = imu->INS_angle[0];
         // 目标角度：云台期望朝向（相对零点，归一化到 [-PI, PI]）
@@ -122,7 +122,7 @@ void chassisTask(void* arg) {
         float chassis_target_diff =
             wrap<float>(-(gimbal_target_angle - gimbal_current_angle + gimbal_relative_angle), -PI, PI);
 
-        chassis_target_diff = pitch_diff = wrap<float>(chassis_target_diff, -PI, PI);
+        chassis_target_diff = wrap<float>(chassis_target_diff, -PI, PI);
 
         // 底盘以底盘自己为基准的运动速度
         float sin_yaw = arm_sin_f32(chassis_target_diff);
