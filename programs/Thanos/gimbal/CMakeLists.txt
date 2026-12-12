@@ -1,4 +1,20 @@
+cmake_minimum_required(VERSION 3.8)
+
+# This directory is normally added by the repository's top-level CMake project.
+# Also support CLion configuring the gimbal directory directly.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/arm_toolchain.cmake)
+    include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/build_helper.cmake)
+endif()
+
 project(Thanos_gimbal ASM C CXX)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    add_subdirectory(
+            ${CMAKE_CURRENT_LIST_DIR}/../../../boards
+            ${CMAKE_CURRENT_BINARY_DIR}/boards
+    )
+endif()
 
 uicrm_add_arm_executable(${PROJECT_NAME}_typeC
         TARGET DJI_Board_TypeC_general

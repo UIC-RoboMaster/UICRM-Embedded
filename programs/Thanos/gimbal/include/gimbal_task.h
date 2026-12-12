@@ -32,6 +32,7 @@
 #include "remote_task.h"
 #include "shoot_task.h"
 #include "user_define.h"
+#include "DmMotorBase.h"
 extern osThreadId_t gimbalTaskHandle;
 const osThreadAttr_t gimbalTaskAttribute =
     {.name = "gimbalTask",
@@ -46,8 +47,8 @@ const osThreadAttr_t gimbalTaskAttribute =
 
 void gimbalTask(void* arg);
 extern control::Gimbal* gimbal;
-extern driver::Motor6020* pitch_motor;
-extern driver::Motor6020* yaw_motor;
+extern driver::DmMotorBase* pitch;
+extern driver::DmMotorBase* yaw;
 extern control::gimbal_data_t* gimbal_param;
 extern float pitch_diff, yaw_diff;
 extern float pitch_curr, yaw_curr;

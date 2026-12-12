@@ -16,14 +16,14 @@
 // Public License along with this program.  If not, see
 // <https://www.gnu.org/licenses/>.
 #include "gimbal_task.h"
-
+#include "DmMotorBase.h"
 #include "chassis_task.h"
 #include "dbus.h"
 
 osThreadId_t gimbalTaskHandle;
 
-driver::Motor6020* pitch_motor = nullptr;
-driver::Motor6020* yaw_motor = nullptr;
+driver::DmMotorBase* pitch = nullptr;
+driver::DmMotorBase* yaw = nullptr;
 control::Gimbal* gimbal = nullptr;
 control::gimbal_data_t* gimbal_param = nullptr;
 float pitch_diff, yaw_diff;
@@ -37,8 +37,8 @@ void check_kill();
 void gimbalTask(void* arg) {
     UNUSED(arg);
     // 任务启动时先关掉两个电机，然后等待遥控器连接
-    pitch_motor->Disable();
-    yaw_motor->Disable();
+    pitch->Disable();
+    yaw->Disable();
     osDelay(1500);
 
     // 遥控器连接后等待一段时间，等云台完全复位
@@ -142,11 +142,6 @@ void gimbalTask(void* arg) {
         //        }
 
         // 小陀螺旋转前馈，需要根据车况不同进行标定
-        const float offset_ratio = 0.05;
-        const float offset_filter_ratio = 0.02;
-        static float speed_offset = 0;
-        speed_offset = (chassis_vt * offset_ratio) * offset_filter_ratio + speed_offset * (1 - offset_filter_ratio);
-        yaw_motor->SetSpeedFeedforward(speed_offset);
         switch (remote_mode) {
             case REMOTE_MODE_SPIN:
             case REMOTE_MODE_FOLLOW:
@@ -169,102 +164,29 @@ void gimbalTask(void* arg) {
             default:
                 break;
         }
-
         osDelay(GIMBAL_OS_DELAY);
     }
 }
 
 void init_gimbal() {
-    // 云台需要使用两个6020电机，并且进行角度环和速度环双环控制。此时我们需要初始化两个电机对象和四个PID对象，并且将四个PID对象分别绑定到两个电机对象上。
-
-    /**
-     * pitch motor
-     */
-    pitch_motor = new driver::Motor6020(can2, 0x208, 0x1FE);
-    pitch_motor->SetTransmissionRatio(1);
-    control::ConstrainedPID::PID_Init_t pitch_theta_pid_init = {
-        .kp = 15,
-        .ki = 0,
-        .kd = 0,
-        .max_out = 6 * PI,
-        .max_iout = 0,
-        .deadband = 0,                                 // 死区
-        .A = 0,                                        // 变速积分所能达到的最大值为A+B
-        .B = 0,                                        // 启动变速积分的死区
-        .output_filtering_coefficient = 0.1,           // 输出滤波系数
-        .derivative_filtering_coefficient = 0,         // 微分滤波系数
-        .mode = control::ConstrainedPID::OutputFilter  // 输出滤波
-    };
-    pitch_motor->ReInitPID(pitch_theta_pid_init, driver::DjiMotorBase::THETA);
-    control::ConstrainedPID::PID_Init_t pitch_motor_omega_pid_init = {
-        .kp = 4500,
-        .ki = 0,
-        .kd = 0,
-        .max_out = 16383,
-        .max_iout = 10000,
-        .deadband = 0,                                                // 死区
-        .A = 1.5 * PI,                                                // 变速积分所能达到的最大值为A+B
-        .B = 1 * PI,                                                  // 启动变速积分的死区
-        .output_filtering_coefficient = 0.1,                          // 输出滤波系数
-        .derivative_filtering_coefficient = 0,                        // 微分滤波系数
-        .mode = control::ConstrainedPID::Integral_Limit |             // 积分限幅
-                control::ConstrainedPID::OutputFilter |               // 输出滤波
-                control::ConstrainedPID::Trapezoid_Intergral |        // 梯形积分
-                control::ConstrainedPID::ChangingIntegralRate |       // 变速积分
-                control::ConstrainedPID::Derivative_On_Measurement |  // 微分在测量值上
-                control::ConstrainedPID::DerivativeFilter             // 微分在测量值上
-    };
-    pitch_motor->ReInitPID(pitch_motor_omega_pid_init, driver::DjiMotorBase::OMEGA);
-    // 给电机启动角度环和速度环，并且这是一个绝对角度电机，需要启动绝对角度模式
-    pitch_motor->SetMode(driver::DjiMotorBase::THETA | driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::ABSOLUTE);
-
-    /**
-     * yaw motor
-     */
-    yaw_motor = new driver::Motor6020(can1, 0x205, 0x1FE);
-    yaw_motor->SetTransmissionRatio(1);
-    control::ConstrainedPID::PID_Init_t yaw_motor_theta_pid_init =
-        {.kp = 12,
-         .ki = 0,
-         .kd = 200,  // 再大会在前面顿一下
-         .max_out =
-             3 *
-             PI,  // 电机功率不够，如果以更高速度旋转，电机会无法在末端及时减速，观察到速度->电流环输出已经是最大值。
-         .max_iout = PI / 4,
-         .deadband = PI / 180,
-         .A = 0,                                    // 变速积分所能达到的最大值为A+B
-         .B = 0,                                    // 启动变速积分的死区
-         .output_filtering_coefficient = 0.5,       // 输出滤波系数
-         .derivative_filtering_coefficient = 0.05,  // 微分滤波系数
-         .mode = control::ConstrainedPID::OutputFilter | control::ConstrainedPID::DerivativeFilter |
-                 control::ConstrainedPID::Integral_Limit};
-    yaw_motor->ReInitPID(yaw_motor_theta_pid_init, driver::DjiMotorBase::THETA);
-    control::ConstrainedPID::PID_Init_t yaw_motor_omega_pid_init = {
-        .kp = 5000,
-        .ki = 0,
-        .kd = 10000000,
-        .max_out = 16384,  // 最大电流输出，参考说明书
-        .max_iout = 2000,
-        .deadband = 0.3,  // 死区
-        .A = 0.5 * PI,    // 变速积分所能达到的最大值为A+B
-        .B = 0.5 * PI,    // 启动变速积分的死区
-        .output_filtering_coefficient = 0.5,
-        .derivative_filtering_coefficient = 0.0003,                   // 微分滤波系数
-        .mode = control::ConstrainedPID::Integral_Limit |             // 积分限幅
-                control::ConstrainedPID::OutputFilter |               // 输出滤波
-                control::ConstrainedPID::Trapezoid_Intergral |        // 梯形积分
-                control::ConstrainedPID::ChangingIntegralRate |       // 变速积分
-                control::ConstrainedPID::Derivative_On_Measurement |  // 微分在测量值上
-                control::ConstrainedPID::DerivativeFilter             // 微分在测量值上
-    };
-    yaw_motor->ReInitPID(yaw_motor_omega_pid_init, driver::DjiMotorBase::OMEGA);
-    // 给电机启动角度环和速度环，并且这是一个绝对角度电机，需要启动绝对角度模式
-    yaw_motor->SetSpeedFilter(0.1);
-    yaw_motor->SetMode(driver::DjiMotorBase::THETA | driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::ABSOLUTE);
+        static constexpr float MIT_KP = 13.8f;
+        static constexpr float MIT_KD = 0.88f;
+        static constexpr float POS_VEL_OMEGA = 5.0f;
+        yaw = new driver::DMMotor4310(can1, 0x0, 0x1, driver::DmControlMode::POS_VEL);
+        pitch = new driver::DMMotor4310(can2, 0x0, 0x2, driver::DmControlMode::MIT);
+        pitch->Enable();
+        yaw->Enable();
+        HAL_Delay(100);
+        pitch->SetTarget(0.0f);
+        pitch->SetMitParams(1.36f, MIT_KP, MIT_KD, 0.0f); //无炮管
+        //pitch->SetMitParams(1.36f, MIT_KP, MIT_KD, -5.46f); //有炮管
+        yaw->SetTarget(POS_VEL_OMEGA);
+        yaw->SetPosParams(0.0f);
+        HAL_Delay(1000);
 
     // 初始化云台对象
-    gimbal_data.pitch_motor = pitch_motor;
-    gimbal_data.yaw_motor = yaw_motor;
+    gimbal_data.pitch_motor = pitch;
+    gimbal_data.yaw_motor = yaw;
     gimbal_data.data = gimbal_init_data;
     gimbal = new control::Gimbal(gimbal_data);
     gimbal_param = gimbal->GetData();
@@ -281,10 +203,10 @@ inline bool gimbal_en() {
 
 void check_kill() {
     while (!gimbal_en()) {
-        yaw_motor->Disable();
-        pitch_motor->Disable();
+        yaw->Disable();
+        pitch->Disable();
         osDelay(1);
     }
-    yaw_motor->Enable();
-    pitch_motor->Enable();
+    yaw->Enable();
+    pitch->Enable();
 }
