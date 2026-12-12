@@ -68,120 +68,47 @@ void RM_RTOS_Default_Task(const void* arg) {
     UNUSED(arg);
     osDelay(3000);
     Buzzer_Sing(driver::songs::DJI);
-    // while (true) {
-    //     clear_screen();
-    //     set_cursor(0, 0);
-    //     flywheel_left->PrintData();
-    //     flywheel_right->PrintData();
-    //     osDelay(10);
-    // }
-    char s[50];
     while (true) {
-        controller::RefereeRcFrame refereerc_state{};
-        if (refereerc != nullptr) {
-            refereerc->GetState(refereerc_state);
-        }
-
+        controller::DbusFrame dbus_state{};
+        const bool dbus_has_frame = dbus->GetState(dbus_state);
         set_cursor(0, 0);
         clear_screen();
+        const char* mode_name = "UNKNOWN";
         switch (remote_mode) {
             case REMOTE_MODE_PREPARE:
-                strcpy(s, "PREPARE");
+                mode_name = "PREPARE";
                 break;
             case REMOTE_MODE_STOP:
-                strcpy(s, "STOP");
+                mode_name = "STOP";
                 break;
             case REMOTE_MODE_KILL:
-                strcpy(s, "KILL");
+                mode_name = "KILL";
                 break;
             case REMOTE_MODE_FOLLOW:
-                strcpy(s, "MANUAL");
+                mode_name = "FOLLOW";
+                break;
+            case REMOTE_MODE_ADVANCED:
+                mode_name = "ADVANCED";
                 break;
             case REMOTE_MODE_SPIN:
-                strcpy(s, "SPIN");
+                mode_name = "SPIN";
                 break;
             default:
-                strcpy(s, "UNKNOWN");
                 break;
         }
-        print("\n");
-        print("Mode:%s\r\n", s);
-        // switch (shoot_fric_mode) {
-        //     case SHOOT_FRIC_MODE_PREPARING:
-        //         strcpy(s, "PREPARE");
-        //         break;
-        //     case SHOOT_FRIC_MODE_STOP:
-        //         strcpy(s, "STOP");
-        //         break;
-        //     case SHOOT_FRIC_MODE_PREPARED:
-        //         strcpy(s, "PREPARED");
-        //         break;
-        //     case SHOOT_FRIC_MODE_DISABLE:
-        //         strcpy(s, "DISABLE");
-        //         break;
-        // }
-        // print("Shoot Fric Mode:%s\r\n", s);
-        // switch (shoot_load_mode) {
-        //     case SHOOT_MODE_PREPARING:
-        //         strcpy(s, "PREPARE");
-        //         break;
-        //     case SHOOT_MODE_STOP:
-        //         strcpy(s, "STOP");
-        //         break;
-        //     case SHOOT_MODE_PREPARED:
-        //         strcpy(s, "PREPARED");
-        //         break;
-        //     case SHOOT_MODE_DISABLE:
-        //         strcpy(s, "DISABLE");
-        //         break;
-        //     case SHOOT_MODE_SINGLE:
-        //         strcpy(s, "SINGLE");
-        //         break;
-        //     case SHOOT_MODE_BURST:
-        //         strcpy(s, "BURST");
-        //         break;
-        // }
-
-        print("[UI] ");
-        if (refereerc_state.keyboard.bit.V) {
-            print("UI refresh success");
-        }
-        print("\n");
-
-        // print("Shoot Mode:%s\r\n", s);
-        //
-        // print("# %.2f s, IMU %s\r\n", HAL_GetTick() / 1000.0,
-        //       imu->DataReady() ? "\033[1;42mReady\033[0m" : "\033[1;41mNot Ready\033[0m");
-        // print("Temp: %.2f\r\n", imu->Temp);
-        // print("Heater: %.2f\r\n", imu->TempPWM);
-        // print("Angles: yaw %.2f, pitch %.2f, roll %.2f\r\n", imu->INS_angle[0], imu->INS_angle[1] ,
-        // imu->INS_angle[2]); print("Euler Angles: yaw %.2f, pitch %.2f, roll %.2f\r\n", imu->INS_angle[0] / PI * 180,
-        //       imu->INS_angle[1] / PI * 180, imu->INS_angle[2] / PI * 180);
-        // print("Is Calibrated: %s\r\n",
-        //       imu->CaliDone() ? "\033[1;42mYes\033[0m" : "\033[1;41mNo\033[0m");
-        //
-        // // Remote info
+        print("Mode:%s\r\n", mode_name);
         print(
-            "VT13 [CH0: %-4d] [CH1: %-4d] [CH2: %-4d] [CH3: %-4d] [CH4: %-4d] [Mode: %d] [SWL: %d] "
-            "[SWR: %d] [Trig: %d]\r\n",
-            refereerc_state.channels[0],
-            refereerc_state.channels[1],
-            refereerc_state.channels[2],
-            refereerc_state.channels[3],
-            refereerc_state.channels[4],
-            static_cast<unsigned>(refereerc_state.mode),
-            refereerc_state.left_button,
-            refereerc_state.right_button,
-            refereerc_state.trigger
+            "DT7 valid:%d online:%d CH0:%d CH1:%d CH2:%d CH3:%d CH4:%d SWL:%u SWR:%u\r\n",
+            dbus_has_frame,
+            dbus->IsOnline(),
+            dbus_state.channels[0],
+            dbus_state.channels[1],
+            dbus_state.channels[2],
+            dbus_state.channels[3],
+            dbus_state.channels[4],
+            static_cast<unsigned>(dbus_state.left_switch),
+            static_cast<unsigned>(dbus_state.right_switch)
         );
-        print("\r\n");
-        // print("[Referee %s] ", referee->IsOnline() ? "\033[32mOnline\033[0m" : "\033[31mOffline\033[0m");
-        print("\r\n");
-        // print(
-        //     "[Referee RC %s] ",
-        //     (refereerc != nullptr && refereerc->IsOnline()) ? "\033[32mOnline\033[0m" : "\033[31mOffline\033[0m"
-        // );
-        print("\r\n");
 
         // Gimbal info
         print(
@@ -190,59 +117,6 @@ void RM_RTOS_Default_Task(const void* arg) {
             wrap<float>(gimbal->getYawTarget() - gimbal_param->yaw_offset_, -PI, PI)
         );
         print("INS Angle: yaw %.3f pitch %.3f roll %.3f\r\n", pitch_curr, yaw_curr, imu->INS_angle[2]);
-        print("\r\n");
-
-        // // // 添加在 print("Yaw Motor: ...") 附近
-        // // print("=== Chassis Debug ===\r\n");
-        // // print("A (yaw_motor - offset): %.4f\r\n", yaw_motor->GetTheta() - gimbal_param->yaw_offset_);
-        // // print("B (IMU yaw): %.4f\r\n", imu->INS_angle[0]);
-        // // print("C (gimbal target): %.4f\r\n", gimbal->getYawTarget());
-        // // print("chassis_target_diff: %.4f\r\n", gimbal->getYawTarget() - imu->INS_angle[0] + (yaw_motor->GetTheta()
-        // - gimbal_param->yaw_offset_));
-        // // print("yaw_offset_: %.4f\r\n", gimbal_param->yaw_offset_);
-        //
-        // print_enabled("yaw", yaw_motor->IsOnline());
-        // print("Yaw Motor: %.2f, %.2f\r\n", yaw_motor->GetTheta(), yaw_motor->GetOmega());
-        // print("yaw current i: %.2f\r\n", yaw_motor->GetCurr());
-        //
-        // print_enabled("pitch", pitch_motor->IsOnline());
-        // print("Pitch Motor: %.2f, %.2f\r\n", pitch_motor->GetTheta(), pitch_motor->GetOmega());
-        // print("pitch current i: %.2f\r\n", pitch_motor->GetCurr());
-        //
-        // // === Pitch Debug ===
-        // print("=== Pitch Debug ===\r\n");
-        // print("pitch_curr  (IMU): %.4f rad / %.2f deg\r\n", pitch_curr, pitch_curr / PI * 180);
-        // print("pitch_target     : %.4f rad / %.2f deg\r\n", pitch_target, pitch_target / PI * 180);
-        // print("pitch_diff       : %.4f rad / %.2f deg\r\n", pitch_diff, pitch_diff / PI * 180);
-        // print("pitch motor theta: %.4f rad / %.2f deg\r\n", pitch_motor->GetTheta(), pitch_motor->GetTheta() / PI *
-        // 180); print("pitch motor omega: %.4f\r\n", pitch_motor->GetOmega()); print("pitch motor curr : %.2f\r\n",
-        // pitch_motor->GetCurr()); print("pitch_offset     : %.4f\r\n", gimbal_param->pitch_offset_); print("pitch_max
-        // : %.4f\r\n", gimbal_param->pitch_max_); print("\r\n");
-        //
-        // // 发射供弹
-        // print("flywheel_left Motor: %.2f, %.2f\r\n", flywheel_left->GetTheta(), flywheel_left->GetOmega());
-        // print_enabled("flywheel_left", flywheel_left->IsOnline());
-        //
-        // print("flywheel_right Motor: %.2f, %.2f\r\n", flywheel_right->GetTheta(), flywheel_right->GetOmega());
-        // print_enabled("flywheel_right", flywheel_right->IsOnline());
-        //
-        // print("steering Motor: %.2f, %.2f\r\n", steering_motor->GetTheta(), steering_motor->GetOmega());
-        // print_enabled("steering_motor", steering_motor->IsOnline());
-        //
-        // print("Chassis Volt: %.3f\r\n", referee->power_heat_data.chassis_volt / 1000.0);
-        // print("Chassis Curr: %.3f\r\n", referee->power_heat_data.chassis_current / 1000.0);
-        // print("Chassis Power: %.3f\r\n", referee->power_heat_data.chassis_power);
-        // print("\r\n");
-        // print("Shooter Cooling Heat: %hu\r\n",
-        //       referee->power_heat_data.shooter_id1_42mm_cooling_heat);
-        // print("Bullet Frequency: %hhu\r\n", referee->shoot_data.bullet_freq);
-        // print("Bullet Speed: %.3f\r\n", referee->shoot_data.bullet_speed);
-        // print("\r\n");
-        // print("Current HP %d/%d\n", referee->game_robot_status.remain_HP,
-        //       referee->game_robot_status.max_HP);
-        // print("Remain bullet %d\n", referee->bullet_remaining.bullet_remaining_num_42mm);
-        // print("\n");
-
         osDelay(100);
     }
 }

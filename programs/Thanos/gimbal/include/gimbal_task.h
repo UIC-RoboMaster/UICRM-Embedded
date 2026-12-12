@@ -20,6 +20,7 @@
 
 #pragma once
 #include "DjiMotorBase.h"
+#include "DmMotorBase.h"
 #include "bsp_can.h"
 #include "buzzer_songs.h"
 #include "buzzer_task.h"
@@ -46,8 +47,26 @@ const osThreadAttr_t gimbalTaskAttribute =
 
 void gimbalTask(void* arg);
 extern control::Gimbal* gimbal;
-extern driver::Motor6020* pitch_motor;
-extern driver::Motor6020* yaw_motor;
+extern driver::DMMotor4310* pitch_motor;
+extern driver::DMMotor4310* yaw_motor;
+
+/**
+ * @brief 云台装配状态：炮管会改变云台重量，两种状态各用一套电机 PID 参数
+ */
+enum class GimbalLoadState {
+    WithoutBarrel = 0,  ///< 未装炮管
+    WithBarrel = 1,     ///< 已装炮管
+};
+
+/**
+ * @brief 热切换云台装配状态，立即下发对应的一套电机 PID 参数
+ * @note 可在运行中由任意任务调用；传入当前状态不会重复下发
+ */
+void gimbalSetLoadState(GimbalLoadState state);
+
+/** @brief 查询当前装配状态 */
+GimbalLoadState gimbalGetLoadState();
+
 extern control::gimbal_data_t* gimbal_param;
 extern float pitch_diff, yaw_diff;
 extern float pitch_curr, yaw_curr;

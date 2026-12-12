@@ -144,7 +144,7 @@ void RM_RTOS_Default_Task(const void* args) {
     UNUSED(args);
 
     osDelay(500);
-    Buzzer_Sing(driver::songs::NeverGonnaGiveYouUp);
+    Buzzer_Sing(driver::songs::Mario);
 
     while (true) {
         chassis->UpdatePowerVoltage(battery_vol->GetBatteryVol());
