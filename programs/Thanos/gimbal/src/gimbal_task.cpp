@@ -97,7 +97,7 @@ void gimbalTask(void* arg) {
 
     // 初始化当前陀螺仪角度、遥控器输入转换的角度、目标角度
     float pitch_ratio, yaw_ratio;
-    pitch_curr = imu->INS_angle[1];
+    pitch_curr = -imu->INS_angle[1];
     yaw_curr = imu->INS_angle[0];
     // pitch_curr = witimu->INS_angle[0];
     // yaw_curr = wrap<float>(witimu->INS_angle[2]-yaw_offset, -PI, PI);
@@ -115,7 +115,7 @@ void gimbalTask(void* arg) {
         check_kill();
 
         // 获取当前陀螺仪角度
-        pitch_curr = imu->INS_angle[1];
+        pitch_curr = -imu->INS_angle[1];  // 取反为“下正”，与 DM pitch 电机正方向一致
         yaw_curr = imu->INS_angle[0];
         //        pitch_curr = witimu->INS_angle[0];
         //        yaw_curr = wrap<float>(witimu->INS_angle[2]-yaw_offset, -PI, PI);
@@ -158,7 +158,8 @@ void gimbalTask(void* arg) {
         }
 
         // 根据遥控器输入计算目标角度，并且进行限幅
-        pitch_target = pitch_ratio;
+        // pitch 取反：遥控器/鼠标向上为正，转成“下正”目标以匹配电机
+        pitch_target = -pitch_ratio;
         // clip<float>(pitch_ratio,-gimbal_param->pitch_max_, gimbal_param->pitch_max_);
         yaw_target = wrap<float>(yaw_ratio, -gimbal_param->yaw_max_, gimbal_param->yaw_max_);
 
