@@ -20,6 +20,10 @@ uicrm_add_arm_executable(${PROJECT_NAME}_m3508_theta
         TARGET ${BOARD_NAME}
         SOURCES m3508_theta.cpp)
 
+uicrm_add_arm_executable(${PROJECT_NAME}_m3508_lock
+        TARGET ${BOARD_NAME}
+        SOURCES m3508_lock.cpp)
+
 uicrm_add_arm_executable(${PROJECT_NAME}_m3508_torque_ff
         TARGET ${BOARD_NAME}
         SOURCES m3508_torque_ff.cpp)
