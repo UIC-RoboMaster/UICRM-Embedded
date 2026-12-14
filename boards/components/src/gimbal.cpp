@@ -48,8 +48,12 @@ namespace control {
     }
 
     void Gimbal::Update() {
-        pitch_angle_ = clip<float>(pitch_angle_, pitch_lower_limit_, pitch_upper_limit_);
-        pitch_motor_->SetTarget(pitch_angle_);
+        pitch_angle_ = wrapping_clip<float>(pitch_angle_, pitch_lower_limit_, pitch_upper_limit_, 0, 2 * PI);
+        // 目标角在本控制器内是 [0, 2π) 的绝对编码角（例如 5.28 等价于 -1.0）。
+        // DJI 电机的 SetTarget 内部按最短路径折返，而 DM 这类绝对角电机不会：
+        // 直接下发 5.28 会让它真的转 302° 撞限位。这里统一折算成离当前角度最近的等价目标。
+        float pitch_actual = pitch_motor_->GetTheta();
+        pitch_motor_->SetTarget(pitch_actual + wrap<float>(pitch_angle_ - pitch_actual, -PI, PI));
 
         //        float pt_diff = pitch_motor_->GetThetaDelta(pitch_angle_);
         //        pt_diff = wrap<float>(pt_diff, -PI, PI);
@@ -63,9 +67,10 @@ namespace control {
         //        float po_out = pitch_omega_pid_->ComputeConstrainedOutput(po_in);
 
         if (!data_.yaw_circle_) {
-            yaw_angle_ = clip<float>(yaw_angle_, yaw_lower_limit_, yaw_upper_limit_);
+            yaw_angle_ = wrapping_clip<float>(yaw_angle_, yaw_lower_limit_, yaw_upper_limit_, 0, 2 * PI);
         }
-        yaw_motor_->SetTarget(yaw_angle_);
+        float yaw_actual = yaw_motor_->GetTheta();
+        yaw_motor_->SetTarget(yaw_actual + wrap<float>(yaw_angle_ - yaw_actual, -PI, PI));
 
         //        float yt_diff = yaw_motor_->GetThetaDelta(yaw_angle_);
         //        yt_diff = wrap<float>(yt_diff, -PI, PI);
