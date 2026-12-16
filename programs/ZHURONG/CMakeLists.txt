@@ -16,3 +16,14 @@ uicrm_add_arm_executable(ZHURONG
                 src/serial_number.cpp src/can_comm.cpp "${CONFIG_HEADER}"
         INCLUDES include "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
+# Bench-only DCDC test firmware: same sources + bench_control, commanded over SWD.
+uicrm_add_arm_executable(ZHURONG_bench
+        TARGET F334_SCPW_general
+        SOURCES src/main.cpp src/analog_frontend.cpp src/device_config.cpp
+                src/serial_number.cpp src/can_comm.cpp src/bench_control.cpp "${CONFIG_HEADER}"
+        INCLUDES include "${CMAKE_CURRENT_BINARY_DIR}/generated"
+        DEFINES ZHURONG_BENCH=1
+)
+# Bench ISR budget (27.8 us @ 36 kHz MREP) is not met at -Og. Affects only this target's own
+# sources; board OBJECT libraries keep the build-type flags. Comes after CMAKE_CXX_FLAGS_DEBUG, so it wins.
+target_compile_options(ZHURONG_bench.elf PRIVATE -O2)

@@ -28,6 +28,9 @@
 #include "device_config.h"
 #include "serial_number.h"
 #include "tim.h"
+#ifdef ZHURONG_BENCH
+#include "bench_control.h"
+#endif
 
 void RM_RTOS_Init() {
     bsp::SetHighresClockTimer(&htim2);
@@ -43,6 +46,9 @@ void RM_RTOS_Init() {
     zhurong::g_monitor.sn = sn;
     zhurong::g_monitor.registered = registered;
     zhurong::g_monitor.revision = zhurong::g_config->revision;
+#ifdef ZHURONG_BENCH
+    zhurong::bench::InitDeadTime();  // before the HRTIM counters start
+#endif
     zhurong::StartAnalogFrontend();
     zhurong::InitCan();
     driver::Buzzer buzzer(&htim1, 1, 1000000, zhurong::g_config->tuning.buzzer_duty_percent);
@@ -59,6 +65,9 @@ void RM_RTOS_Default_Task(const void* args) {
     bool over_temp = false;
     while (true) {
         const uint32_t now = HAL_GetTick();
+#ifdef ZHURONG_BENCH
+        zhurong::bench::TaskCheck(now);
+#endif
         const auto sample = zhurong::ReadMonitor();
         const auto control = zhurong::ReadControl(now);
         const auto& tuning = zhurong::g_config->tuning;

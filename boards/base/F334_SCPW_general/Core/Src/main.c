@@ -215,7 +215,9 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
+  HRTIM1->sCommonRegs.ODISR = 0x0FU; /* all four PWM outputs off */
   __disable_irq();
+  HRTIM1->sCommonRegs.ODISR = 0x0FU; /* again after IRQs are masked */
   while (1)
   {
   }

@@ -25,6 +25,9 @@
 #include "adc.h"
 #include "device_config.h"
 #include "hrtim.h"
+#ifdef ZHURONG_BENCH
+#include "bench_control.h"
+#endif
 
 namespace zhurong {
     volatile Monitor g_monitor = {};
@@ -96,6 +99,10 @@ namespace zhurong {
         g_monitor.sample_count = g_monitor.sample_count + 1;
     }
 
+#ifdef ZHURONG_BENCH
+    const volatile uint16_t* bench::AdcBuffer(unsigned adc) { return adc == 0 ? adc1_buffer : adc2_buffer; }
+#endif
+
     Monitor ReadMonitor() {
         const uint32_t mask = __get_PRIMASK();
         __disable_irq();
@@ -127,6 +134,20 @@ namespace zhurong {
 }  // namespace zhurong
 
 extern "C" void HRTIM1_Master_IRQHandler() {
+#ifdef ZHURONG_BENCH
+    const uint32_t t0 = DWT->CYCCNT;
+#endif
     __HAL_HRTIM_MASTER_CLEAR_IT(&hhrtim1, HRTIM_MASTER_IT_MREP);
     zhurong::UpdateAnalogFrontend();
+#ifdef ZHURONG_BENCH
+    zhurong::bench::OnControlTick();
+    const uint32_t dt = DWT->CYCCNT - t0;
+    zhurong::bench::g_state.isr_cyc_last = dt;
+    if (dt > zhurong::bench::g_state.isr_cyc_max)
+        zhurong::bench::g_state.isr_cyc_max = dt;
+    // Conservative detection, not a precise execution-time measurement: MREP is already pending again,
+    // meaning the next MREP was not serviced in time (the ISR may have run up to one period, or been delayed).
+    if (hhrtim1.Instance->sMasterRegs.MISR & HRTIM_MASTER_IT_MREP)
+        zhurong::bench::OnIsrOverrun();
+#endif
 }

@@ -90,11 +90,16 @@ return 0;
 /* USER CODE END 1 */
 
 /* USER CODE BEGIN 4 */
+/* Board-specific extension point; the default is a no-op. */
+__attribute__((weak)) void BoardStackOverflowHook(void) {}
+
 void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
 {
    /* Run time stack overflow checking is performed if
    configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2. This hook function is
    called if a stack overflow is detected. */
+   HRTIM1->sCommonRegs.ODISR = 0x0FU; /* all four PWM outputs off */
+   BoardStackOverflowHook();
 }
 /* USER CODE END 4 */
 
