@@ -1,0 +1,66 @@
+option(UICRM_GENERATE_CLION_OPENOCD
+    "Regenerate CLion OpenOCD configurations when CMake is reloaded" OFF)
+set(UICRM_CLION_CMAKE_PROFILE "Debug" CACHE STRING
+    "CLion CMake profile used by generated OpenOCD configurations")
+set(UICRM_CLION_CONFIG_DIR "${CMAKE_SOURCE_DIR}/.idea/runConfigurations" CACHE PATH
+    "Directory for generated CLion OpenOCD configurations")
+set(UICRM_CLION_TEMPLATE_DIR "${CMAKE_CURRENT_LIST_DIR}/templates")
+
+function(uicrm_register_clion_openocd name board config reset)
+    if(NOT config)
+        get_target_property(board_definitions ${board}_interface INTERFACE_COMPILE_DEFINITIONS)
+        if(board_definitions MATCHES "STM32F1[0-9]")
+            set(config "openocd/stm32f1/daplink.cfg")
+        elseif(board_definitions MATCHES "STM32F4[0-9]")
+            set(config "openocd/stm32f4/daplink.cfg")
+        elseif(board_definitions MATCHES "STM32H7[0-9]")
+            set(config "openocd/stm32h7/daplink.cfg")
+        else()
+            message(FATAL_ERROR "No OpenOCD configuration for ${board}; specify OPENOCD_CONFIG")
+        endif()
+    endif()
+    if(IS_ABSOLUTE "${config}")
+        file(RELATIVE_PATH config "${CMAKE_SOURCE_DIR}" "${config}")
+    endif()
+    if(NOT EXISTS "${CMAKE_SOURCE_DIR}/${config}")
+        message(FATAL_ERROR "OpenOCD configuration does not exist: ${config}")
+    endif()
+
+    if(NOT reset)
+        if(CMAKE_CURRENT_SOURCE_DIR MATCHES "/programs/")
+            set(reset "RUN")
+        else()
+            set(reset "INIT")
+        endif()
+    endif()
+    if(NOT reset MATCHES "^(INIT|RUN|HALT)$")
+        message(FATAL_ERROR "Invalid OPENOCD_RESET for ${name}: ${reset}")
+    endif()
+    set(folder "")
+    if(CMAKE_CURRENT_SOURCE_DIR MATCHES "/examples/")
+        set(folder "example_${board}")
+    elseif(CMAKE_CURRENT_SOURCE_DIR MATCHES "/programs/([^/]+)(/|$)")
+        set(folder "${CMAKE_MATCH_1}")
+    endif()
+    set_property(GLOBAL APPEND PROPERTY UICRM_CLION_OPENOCD_TARGETS "${name}|${config}|${reset}|${folder}")
+endfunction()
+
+# Call once after all firmware targets have been declared.
+function(uicrm_configure_clion_openocd)
+    get_property(UICRM_CLION_OPENOCD_TARGETS GLOBAL PROPERTY UICRM_CLION_OPENOCD_TARGETS)
+    set(generator_dir "${CMAKE_BINARY_DIR}/clion-openocd")
+    file(MAKE_DIRECTORY "${generator_dir}")
+    configure_file("${UICRM_CLION_TEMPLATE_DIR}/generate_clion_openocd.cmake.in"
+        "${generator_dir}/generate.cmake" @ONLY)
+    add_custom_target(generate-clion-openocd
+        COMMAND "${CMAKE_COMMAND}" -P "${generator_dir}/generate.cmake"
+        COMMENT "Generating CLion OpenOCD configurations for all firmware targets"
+        VERBATIM)
+    if(UICRM_GENERATE_CLION_OPENOCD)
+        execute_process(COMMAND "${CMAKE_COMMAND}" -P "${generator_dir}/generate.cmake"
+            RESULT_VARIABLE generation_result)
+        if(NOT generation_result EQUAL 0)
+            message(FATAL_ERROR "CLion OpenOCD configuration generation failed")
+        endif()
+    endif()
+endfunction()

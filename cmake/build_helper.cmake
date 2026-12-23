@@ -2,25 +2,25 @@
 #                         TARGET <board_specific_driver_library>
 #                         SOURCES <src1>.c [<src2>.cc <src3>.s ...]
 #                         [DEPENDS <dep1> ...]
-#                         [INCLUDES <inc1> ...])
+#                         [INCLUDES <inc1> ...]
+#                         [OPENOCD_CONFIG <project_relative_cfg>]
+#                         [OPENOCD_RESET INIT|RUN|HALT])
 #
-#   helper function for generating arm executables <name>.elf, <name>.bin, <name>.hex
-#   `flash-<name>` (and optionally `debug-<name>` in debug build) will be created as
-#   shortcuts command to flash via stlink-utils and launching gdb
+#   Generates <name>.elf, <name>.bin and <name>.hex and registers the firmware
+#   target for automatic CLion OpenOCD configuration generation.
+#   Build generate-clion-openocd or enable UICRM_GENERATE_CLION_OPENOCD to generate
+#   configurations; OPENOCD_CONFIG and OPENOCD_RESET override board defaults.
 #
-#   e.g. uicrm_add_arm_executable(hero TARGET DJI_Board_TypeA ...) creates shortcuts
-#   target named `flash-hero` and `debug-hero`. Running the targets in command line
-#   is as easy as
-#
-#   `make flash-hero` and / or `make debug-hero`
-#
+include(${CMAKE_CURRENT_LIST_DIR}/clion_openocd.cmake)
+
 function(uicrm_add_arm_executable name)
-    cmake_parse_arguments(ARG "" "TARGET" "SOURCES;INCLUDES;DEPENDS;DEFINES" ${ARGN})
+    cmake_parse_arguments(ARG "" "TARGET;OPENOCD_CONFIG;OPENOCD_RESET" "SOURCES;INCLUDES;DEPENDS;DEFINES" ${ARGN})
     set(HEX_FILE ${CMAKE_CURRENT_BINARY_DIR}/${name}.hex)
     set(BIN_FILE ${CMAKE_CURRENT_BINARY_DIR}/${name}.bin)
     set(MAP_FILE ${CMAKE_CURRENT_BINARY_DIR}/${name}.map)
 
     add_executable(${name}.elf ${ARG_SOURCES})
+    uicrm_register_clion_openocd("${name}" "${ARG_TARGET}" "${ARG_OPENOCD_CONFIG}" "${ARG_OPENOCD_RESET}")
     target_link_libraries(${name}.elf
         PRIVATE ${ARG_DEPENDS} ${ARG_TARGET} ${ARG_TARGET}_platform ${ARG_TARGET}_algorithm ${ARG_TARGET}_drivers ${ARG_TARGET}_components)
     
