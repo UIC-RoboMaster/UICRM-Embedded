@@ -16,9 +16,17 @@ uicrm_add_arm_executable(${PROJECT_NAME}_m3508
         TARGET ${BOARD_NAME}
         SOURCES m3508.cpp)
 
+uicrm_add_arm_executable(${PROJECT_NAME}_m3508_vofa
+        TARGET ${BOARD_NAME}
+        SOURCES m3508_vofa.cpp)
+
 uicrm_add_arm_executable(${PROJECT_NAME}_m3508_theta
         TARGET ${BOARD_NAME}
         SOURCES m3508_theta.cpp)
+
+uicrm_add_arm_executable(${PROJECT_NAME}_m3508_theta_vofa
+        TARGET ${BOARD_NAME}
+        SOURCES m3508_theta_vofa.cpp)
 
 uicrm_add_arm_executable(${PROJECT_NAME}_m3508_torque_ff
         TARGET ${BOARD_NAME}
@@ -37,9 +45,17 @@ uicrm_add_arm_executable(${PROJECT_NAME}_m6020
         TARGET ${BOARD_NAME}
         SOURCES m6020.cpp)
 
+uicrm_add_arm_executable(${PROJECT_NAME}_m6020_vofa
+        TARGET ${BOARD_NAME}
+        SOURCES m6020_vofa.cpp)
+
 uicrm_add_arm_executable(${PROJECT_NAME}_m6020_theta
         TARGET ${BOARD_NAME}
         SOURCES m6020_theta.cpp)
+
+uicrm_add_arm_executable(${PROJECT_NAME}_m6020_theta_vofa
+        TARGET ${BOARD_NAME}
+        SOURCES m6020_theta_vofa.cpp)
 
 uicrm_add_arm_executable(${PROJECT_NAME}_dm4310_mit
         TARGET ${BOARD_NAME}
