@@ -37,13 +37,13 @@ const control::gimbal_DoubleYaw_data_t gimbal_init_data = {
     .upper_yaw_max_ = PI / 2,
     .upper_yaw_circle_ = false,
     .upper_yaw_inverted = false,  // 小 yaw 编码器增大时，IMU yaw 同向增大。
-    .upper_yaw_deadband = PI / 180.0f,
+    .upper_yaw_deadband = PI / 360.0f,
 
     .lower_yaw_offset_ = 3.9f,
     .lower_yaw_max_ = PI,
     .lower_yaw_circle_ = true,
     .lower_yaw_inverted = false,  // 大 yaw 编码器增大时，IMU yaw 同向增大。
-    .lower_yaw_deadband = PI / 180.0f,
+    .lower_yaw_deadband = PI / 360.0f,
 
 };
 
@@ -115,14 +115,14 @@ const control::ConstrainedPID::PID_Init_t upper_yaw_theta_pid_init = {
 
 // 大 yaw
 const control::ConstrainedPID::PID_Init_t lower_yaw_omega_pid_init = {
-    .kp = 560,
+    .kp = 550,
     .ki = 3,
     .kd = 300,
-    .max_out = 10000,
-    .max_iout = 7000,
+    .max_out = 16000,
+    .max_iout = 6500,
     .deadband = 0,
-    .A = 1.5 * PI,
-    .B = PI,
+    .A = PI,
+    .B = 0.5 * PI,
     .output_filtering_coefficient = 0.1,
     .derivative_filtering_coefficient = 0.0005,
     .mode = control::ConstrainedPID::Integral_Limit |
@@ -135,7 +135,7 @@ const control::ConstrainedPID::PID_Init_t lower_yaw_theta_pid_init = {
     .kp = 2,
     .ki = 0,
     .kd = 800,
-    .max_out = 2 * PI,
+    .max_out = 4 * PI,
     .max_iout = 0,
     .deadband = 0,
     .A = 0,

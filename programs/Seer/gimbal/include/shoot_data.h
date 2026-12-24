@@ -54,9 +54,9 @@ const control::ConstrainedPID::PID_Init_t flywheel_omega_pid_init = {
 
 // steering motor
 const control::ConstrainedPID::PID_Init_t steering_omega_pid_init = {
-    .kp = 800,
+    .kp = 1200,
     .ki = 0,
-    .kd = 5000,
+    .kd = 3000,
     .max_out = 10000,
     .max_iout = 0,
     .deadband = 0,                                           // 死区
@@ -73,7 +73,7 @@ const control::ConstrainedPID::PID_Init_t steering_omega_pid_init = {
 };
 
 const control::ConstrainedPID::PID_Init_t steering_theta_pid_init = {
-    .kp = 50,
+    .kp = 30,
     .ki = 0,
     .kd = 300,
     .max_out = 5 * PI,
