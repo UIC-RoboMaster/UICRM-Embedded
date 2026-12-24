@@ -48,9 +48,7 @@ bool read_refereerc(controller::RefereeRcFrame& state) {
     state = {};
     if (refereerc == nullptr)
         return false;
-    const auto& receiver = refereerc->RefereeRc();
-    return receiver.GetState(state) && receiver.IsOnline() &&
-           state.mode == controller::RefereeRcMode::C;
+    return refereerc->GetState(state) && refereerc->IsOnline() && state.mode == controller::RefereeRcMode::C;
 }
 
 void init_remote() {
@@ -172,17 +170,17 @@ void UpdateRobotState() {
     const bool sbus_online = read_sbus(rc);
     const bool use_vt13 = !sbus_online && read_refereerc(vt13);
 #ifdef HAS_REFEREE
-    const bool robot_dead = referee->game_robot_status.remain_HP == 0;
-    const bool referee_permit = (referee->game_robot_status.shooter_heat_limit -
-                                referee->power_heat_data.shooter_id1_17mm_cooling_heat) >= 100;
+    const bool robot_dead = referee_protocol != nullptr && referee_protocol->IsDead();
+    const bool referee_permit =
+        referee_protocol != nullptr &&
+        (referee_protocol->robot_status.shooter_barrel_heat_limit - referee_protocol->BarrelHeat17mm()) >= 100;
 #else
     const bool robot_dead = false;
     const bool referee_permit = true;
 #endif
     // 有可用遥控输入且机器人存活才允许使能；i6X 有效时还要求 SwD 在上档。
     // 因此 SwD 下档不会通过 VT13 回退绕过停用。
-    const bool enabled = !robot_dead &&
-        (sbus_online ? rc.sw_d == controller::TwoPositionSwitch::Up : use_vt13);
+    const bool enabled = !robot_dead && (sbus_online ? rc.sw_d == controller::TwoPositionSwitch::Up : use_vt13);
     // 临时排查 INIT：注释云台电机在线检查，保留 IMU 就绪判断。
     const bool hardware_ready = dm_imu->EulerReady();
     //    && pitch_motor->IsOnline() && upper_yaw_motor->IsOnline() && lower_yaw_motor->IsOnline();
@@ -195,9 +193,15 @@ void UpdateRobotState() {
     // SwC：上档手动跟随，中档手动小陀螺，下档自动（导航 + 自瞄）。
     if (sbus_online) {
         switch (rc.sw_c) {
-            case controller::ThreePositionSwitch::Up: requested = ChassisMode::FOLLOW; break;
-            case controller::ThreePositionSwitch::Mid: requested = ChassisMode::SPIN; break;
-            case controller::ThreePositionSwitch::Down: requested = ChassisMode::AUTOPILOT; break;
+            case controller::ThreePositionSwitch::Up:
+                requested = ChassisMode::FOLLOW;
+                break;
+            case controller::ThreePositionSwitch::Mid:
+                requested = ChassisMode::SPIN;
+                break;
+            case controller::ThreePositionSwitch::Down:
+                requested = ChassisMode::AUTOPILOT;
+                break;
         }
     }
     // 未编译 MiniPC 支持时，选择导航会作为不支持的模式交给整车状态机处理。
@@ -209,11 +213,10 @@ void UpdateRobotState() {
     // 回中由云台任务每周期执行；这里只按进入 INIT 的时刻限时，到时才允许离开。
     static uint32_t init_started_ms = 0;
     // 只有已经处在 INIT 时才可能到时，进入 INIT 的那一周期必定为 false。
-    const bool init_done = robot.mode == RobotMode::INIT &&
-        HAL_GetTick() - init_started_ms >= seer::kInitDurationMs;
-    robot_mode_aut.input(std::make_tuple(enabled, mode_supported, hardware_ready,
-                                        init_done,
-                                        requested == ChassisMode::AUTOPILOT));
+    const bool init_done = robot.mode == RobotMode::INIT && HAL_GetTick() - init_started_ms >= seer::kInitDurationMs;
+    robot_mode_aut.input(
+        std::make_tuple(enabled, mode_supported, hardware_ready, init_done, requested == ChassisMode::AUTOPILOT)
+    );
     const bool mode_changed = robot.mode != robot_mode_aut.state();
     if (mode_changed) {
         const RobotMode next_mode = robot_mode_aut.state();
@@ -221,8 +224,7 @@ void UpdateRobotState() {
         if (next_mode == RobotMode::INIT)
             init_started_ms = HAL_GetTick();
         // 初始化结束并进入可操作模式时提示一次。
-        if (robot.mode == RobotMode::INIT &&
-            (next_mode == RobotMode::MANUAL || next_mode == RobotMode::AUTO))
+        if (robot.mode == RobotMode::INIT && (next_mode == RobotMode::MANUAL || next_mode == RobotMode::AUTO))
             Buzzer_Sing(SingCaliDone);
     }
     robot.mode = robot_mode_aut.state();
@@ -236,11 +238,11 @@ void UpdateRobotState() {
         if (mode_changed)
             minipc->InvalidateControl();
         if (robot.mode == RobotMode::AUTO) {
-            communication::robot_move_t autopilot{};
-            communication::target_angle_t autoaim{};
-            if (minipc->ReadAutopilot(autopilot))
+            host::host_navigation_cmd_t autopilot{};
+            host::host_aim_cmd_t autoaim{};
+            if (read_autopilot(autopilot))
                 robot.chassis = ChassisMode::AUTOPILOT;
-            autoaim_permit = minipc->ReadAutoAim(autoaim) && autoaim.shoot_cmd;
+            autoaim_permit = read_autoaim(autoaim) && (autoaim.shoot != 0);
         }
     }
 #endif
@@ -250,23 +252,34 @@ void UpdateRobotState() {
         turbo_shoot = false;
     else if (turbo_edge.posEdge())
         turbo_shoot = !turbo_shoot;
-    friction_request_aut.input(std::make_tuple(running, sbus_online,
-        rc.sw_b == controller::TwoPositionSwitch::Down,
-        static_cast<bool>(vt13.keyboard.bit.Z), running && vt13.left_button));
+    friction_request_aut.input(
+        std::make_tuple(
+            running,
+            sbus_online,
+            rc.sw_b == controller::TwoPositionSwitch::Down,
+            static_cast<bool>(vt13.keyboard.bit.Z),
+            running && vt13.left_button
+        )
+    );
     robot.friction_requested = friction_request_aut.state();
 
     // 开关请求撤销时立即停拨弹；加速是否完成读取 shoot_task 的 READY。
     // 整车模式切换当周期也禁止拨弹，并把请求置 false，重新计算持续按住的时间。
-    bool shoot_permitted = autoaim_permit && steering_motor->IsOnline() &&
-        (referee_permit || SHOOT_REFEREE == 0 || turbo_shoot);
+    bool shoot_permitted =
+        autoaim_permit && steering_motor->IsOnline() && (referee_permit || SHOOT_REFEREE == 0 || turbo_shoot);
 #ifdef HAS_REFEREE
-    shoot_permitted = shoot_permitted && referee->game_robot_status.mains_power_shooter_output;
+    shoot_permitted = shoot_permitted && (referee_protocol != nullptr &&
+                                          referee_protocol->robot_status.power_management_shooter_output != 0);
 #endif
     // 非运行状态下开关请求必为 false，allowed 已据此禁止拨弹。
     // 保留模式切换时的请求复位，避免在 STOP/INIT 中长按被计入新模式的连发时间。
-    shoot_aut.input(std::make_tuple(
-        !mode_changed && (sbus_online ? rc.sw_a == controller::TwoPositionSwitch::Down : vt13.mouse.left),
-        !mode_changed && vt13.trigger, shoot_permitted));
+    shoot_aut.input(
+        std::make_tuple(
+            !mode_changed && (sbus_online ? rc.sw_a == controller::TwoPositionSwitch::Down : vt13.mouse.left),
+            !mode_changed && vt13.trigger,
+            shoot_permitted
+        )
+    );
     // 只在进入 SINGLE 时增加序号，发射任务据此执行一次请求。
     if (shoot_aut.state() == ShootMode::SINGLE && robot.shoot != ShootMode::SINGLE)
         ++robot.single_shot_sequence;

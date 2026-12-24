@@ -53,12 +53,12 @@ void gimbalTask(void* arg) {
     while (true) {
         const RobotState state = robot;
         const bool initializing = state.mode == RobotMode::INIT;
-        bool gimbal_enable = (initializing || robot_running(state)) &&
-                         (initializing || dm_imu->EulerReady());
+        bool gimbal_enable = (initializing || robot_running(state)) && (initializing || dm_imu->EulerReady());
         // 临时排查 INIT：注释云台电机在线检查。
         //    && pitch_motor->IsOnline() && upper_yaw_motor->IsOnline() && lower_yaw_motor->IsOnline();
 #ifdef HAS_REFEREE
-        gimbal_enable = gimbal_enable && referee->game_robot_status.mains_power_gimbal_output;
+        gimbal_enable = gimbal_enable && (referee_protocol != nullptr &&
+                                          referee_protocol->robot_status.power_management_gimbal_output != 0);
 #endif
         if (!gimbal_enable) {
             kill_gimbal();
@@ -111,9 +111,9 @@ void gimbalTask(void* arg) {
 
         if (state.mode == RobotMode::AUTO) {
 #ifdef HAS_MINIPC
-            communication::target_angle_t autoaim{};
-            if (minipc != nullptr && minipc->ReadAutoAim(autoaim))
-                gimbal->TargetAbs(autoaim.target_pitch, autoaim.target_yaw);
+            host::host_aim_cmd_t autoaim{};
+            if (read_autoaim(autoaim))
+                gimbal->TargetAbs(autoaim.pitch, autoaim.yaw);
 #endif
             // MiniPC owns target handling; stale commands leave the last target.
         } else {
@@ -149,14 +149,17 @@ void init_gimbal() {
     upper_yaw_motor->SetTransmissionRatio(1);
     upper_yaw_motor->ReInitPID(upper_yaw_omega_pid_init, driver::DjiMotorBase::OMEGA);
     upper_yaw_motor->ReInitPID(upper_yaw_theta_pid_init, driver::DjiMotorBase::THETA);
-    upper_yaw_motor->SetMode(driver::DjiMotorBase::THETA | driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::ABSOLUTE);
-
+    upper_yaw_motor->SetMode(
+        driver::DjiMotorBase::THETA | driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::ABSOLUTE
+    );
 
     // 大 yaw
     lower_yaw_motor->SetTransmissionRatio(1);
     lower_yaw_motor->ReInitPID(lower_yaw_omega_pid_init, driver::DjiMotorBase::OMEGA);
     lower_yaw_motor->ReInitPID(lower_yaw_theta_pid_init, driver::DjiMotorBase::THETA);
-    lower_yaw_motor->SetMode(driver::DjiMotorBase::THETA | driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::ABSOLUTE);
+    lower_yaw_motor->SetMode(
+        driver::DjiMotorBase::THETA | driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::ABSOLUTE
+    );
 
     // 初始化云台对象
     control::gimbal_DoubleYaw_t gimbal_data;
@@ -166,7 +169,6 @@ void init_gimbal() {
     gimbal_data.data = gimbal_init_data;
     gimbal = new control::Gimbal_DoubleYaw(gimbal_data);
     gimbal_param = gimbal->GetData();
-
 }
 void kill_gimbal() {
     gimbal->ResetYawFeedforward();

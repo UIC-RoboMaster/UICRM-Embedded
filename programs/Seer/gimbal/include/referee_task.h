@@ -23,13 +23,15 @@
 #include "bsp_uart.h"
 #include "cmsis_os2.h"
 #include "main.h"
-#include "protocol.h"
+#include "referee.h"
+#include "season.h"
+#include "refereerc.h"
 
 #define RX_SIGNAL (1 << 0)
 
 extern bsp::UART* referee_uart;
-extern communication::Referee* referee;
-extern bsp::UART* refereerc_uart;
-extern communication::Referee* refereerc;
+extern referee::Referee* referee_comm;
+extern referee::season::Protocol* referee_protocol;
+extern controller::RefereeRC* refereerc;
 
 void init_referee();

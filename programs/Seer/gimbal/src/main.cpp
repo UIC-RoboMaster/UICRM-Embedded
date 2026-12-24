@@ -60,7 +60,6 @@ void RM_RTOS_Init(void) {
     init_gimbal();
     init_chassis();
     // init_ui();
-
 }
 
 void RM_RTOS_Threads_Init(void) {
@@ -70,6 +69,9 @@ void RM_RTOS_Threads_Init(void) {
     gimbalTaskHandle = osThreadNew(gimbalTask, nullptr, &gimbalTaskAttribute);
     chassisTaskHandle = osThreadNew(chassisTask, nullptr, &chassisTaskAttribute);
     shootTaskHandle = osThreadNew(shootTask, nullptr, &shootTaskAttribute);
+#ifdef HAS_MINIPC
+    minipcTaskHandle = osThreadNew(minipcTask, nullptr, &minipcTaskAttribute);
+#endif
     // if (ENABLE_UI)
     //     uiTaskHandle = osThreadNew(uiTask, nullptr, &uiTaskAttribute);
 }
@@ -90,15 +92,27 @@ void RM_RTOS_Default_Task(const void* arg) {
         print("System:%s Chassis:%s\r\n", robot_mode_str(state.mode), chassis_mode_str(state.chassis));
         if (state.mode == RobotMode::INIT) {
             // P/U/L 分别是 pitch、上 yaw、下 yaw；回中误差须各自小于 0.05 rad。
-            print("INIT: IMU=%d Online[P/U/L]=%d/%d/%d Enable=%d/%d/%d\r\n",
-                  dm_imu->EulerReady(), pitch_motor->IsOnline(), upper_yaw_motor->IsOnline(),
-                  lower_yaw_motor->IsOnline(), pitch_motor->IsEnable(), upper_yaw_motor->IsEnable(),
-                  lower_yaw_motor->IsEnable());
-            print("INIT: Error[P/U/L]=%.3f/%.3f/%.3f\r\n",
-                  gimbal->getPitchByMotor(), gimbal->getUpperYawByMotor(),
-                  wrapc<float>(gimbal->getLowerYawByMotor(), -PI, PI));
+            print(
+                "INIT: IMU=%d Online[P/U/L]=%d/%d/%d Enable=%d/%d/%d\r\n",
+                dm_imu->EulerReady(),
+                pitch_motor->IsOnline(),
+                upper_yaw_motor->IsOnline(),
+                lower_yaw_motor->IsOnline(),
+                pitch_motor->IsEnable(),
+                upper_yaw_motor->IsEnable(),
+                lower_yaw_motor->IsEnable()
+            );
+            print(
+                "INIT: Error[P/U/L]=%.3f/%.3f/%.3f\r\n",
+                gimbal->getPitchByMotor(),
+                gimbal->getUpperYawByMotor(),
+                wrapc<float>(gimbal->getLowerYawByMotor(), -PI, PI)
+            );
 #ifdef HAS_REFEREE
-            print("INIT: RefereeGimbalPower=%d\r\n", referee->game_robot_status.mains_power_gimbal_output);
+            print(
+                "INIT: RefereeGimbalPower=%d\r\n",
+                referee_protocol != nullptr ? referee_protocol->robot_status.power_management_gimbal_output : 0
+            );
 #endif
         }
         print("Shoot Fric Mode:%s\r\n", friction_mode_str(state.friction));
@@ -107,34 +121,48 @@ void RM_RTOS_Default_Task(const void* arg) {
 
         controller::I6xState rc{};
         const bool usable = read_sbus(rc);
-        print("FS-i6X CH1-6: %d %d %d %d %d %d\r\n",
-              rc.channels[0], rc.channels[1], rc.channels[2], rc.channels[3], rc.channels[4], rc.channels[5]);
-        print("SwA/B/C/D: %s %s %s %s usable=%d lost=%d failsafe=%d\r\n",
-              controller::SwitchName(rc.sw_a), controller::SwitchName(rc.sw_b),
-              controller::SwitchName(rc.sw_c), controller::SwitchName(rc.sw_d),
-              usable, rc.frame_lost, rc.failsafe);
+        print(
+            "FS-i6X CH1-6: %d %d %d %d %d %d\r\n",
+            rc.channels[0],
+            rc.channels[1],
+            rc.channels[2],
+            rc.channels[3],
+            rc.channels[4],
+            rc.channels[5]
+        );
+        print(
+            "SwA/B/C/D: %s %s %s %s usable=%d lost=%d failsafe=%d\r\n",
+            controller::SwitchName(rc.sw_a),
+            controller::SwitchName(rc.sw_b),
+            controller::SwitchName(rc.sw_c),
+            controller::SwitchName(rc.sw_d),
+            usable,
+            rc.frame_lost,
+            rc.failsafe
+        );
         print("AUTOAIM: %d\r\n", state.mode == RobotMode::AUTO);
         print("\r\n");
 
         // Chassis info
         print("Chassis speed %.3f %.3f %.3f\r\n", chassis_vx, chassis_vy, chassis_vt);
 #if defined(HAS_REFEREE) || defined(HAS_MINIPC)
-        // V/I/P are reserved in the current protocol; print the received values as diagnostics.
-        print("Ref Chassis V/I/P (reserved): %.3f V %.3f A %.3f W\r\n",
-              referee->power_heat_data.chassis_volt / 1000.0,
-              referee->power_heat_data.chassis_current / 1000.0,
-              referee->power_heat_data.chassis_power);
-        print("Ref Chassis Power Limit: %u W Buffer: %u J\r\n",
-              static_cast<unsigned int>(referee->game_robot_status.chassis_power_limit),
-              static_cast<unsigned int>(referee->power_heat_data.chassis_power_buffer));
+        if (referee_protocol != nullptr) {
+            print(
+                "Ref Chassis Power Limit: %u W Buffer: %u J\r\n",
+                static_cast<unsigned int>(referee_protocol->robot_status.chassis_power_limit),
+                static_cast<unsigned int>(referee_protocol->BufferEnergy())
+            );
+        }
 #endif
 #ifdef HAS_MINIPC
-        print(
-            "AUTOPILOT Target X%.3f Y%.3f Spin%.3f\r\n",
-            minipc->robot_move.target_x,
-            minipc->robot_move.target_y,
-            minipc->robot_move.target_turn
-        );
+        if (minipc != nullptr) {
+            print(
+                "AUTOPILOT Target Vx%.3f Vy%.3f Wz%.3f\r\n",
+                minipc->navigation.vx,
+                minipc->navigation.vy,
+                minipc->navigation.wz
+            );
+        }
 #endif
         print("\r\n");
         osDelay(10);
@@ -148,32 +176,40 @@ void RM_RTOS_Default_Task(const void* arg) {
         print("Yaw joints: upper %.3f lower %.3f\r\n", gimbal->getUpperYawByMotor(), gimbal->getLowerYawByMotor());
         print("INS Angle: P%.3f Y%.3f R %.3f\r\n", dm_imu->INS_angle[1], dm_imu->INS_angle[0], dm_imu->INS_angle[2]);
 #ifdef HAS_MINIPC
-        print(
-            "AUTOAIM Target: P%.3f Y%.3f Acc[%d]\r\n",
-            minipc->target_angle.target_pitch,
-            minipc->target_angle.target_yaw,
-            minipc->target_angle.accuracy
-        );
+        if (minipc != nullptr) {
+            print(
+                "AUTOAIM Target: P%.3f Y%.3f Shoot[%d]\r\n",
+                minipc->aim.pitch,
+                minipc->aim.yaw,
+                minipc->aim.shoot
+            );
+        }
 #endif
         print("\r\n");
 
         // Shoot info
 #if defined(HAS_REFEREE) || defined(HAS_MINIPC)
-        print("Bullet Speed: %.3f m/s Frequency: %u Hz\r\n",
-              referee->shoot_data.bullet_speed,
-              static_cast<unsigned int>(referee->shoot_data.bullet_freq));
-        print("Shooter Heat (17mm): %u/%u Cooling Rate: %u/s\r\n",
-              static_cast<unsigned int>(referee->power_heat_data.shooter_id1_17mm_cooling_heat),
-              static_cast<unsigned int>(referee->game_robot_status.shooter_heat_limit),
-              static_cast<unsigned int>(referee->game_robot_status.shooter_cooling_rate));
-        print("\r\n");
+        if (referee_protocol != nullptr) {
+            print(
+                "Bullet Speed: %.3f m/s Frequency: %u Hz\r\n",
+                referee_protocol->shoot_data.initial_speed,
+                static_cast<unsigned int>(referee_protocol->shoot_data.launching_frequency)
+            );
+            print(
+                "Shooter Heat (17mm): %u/%u Cooling Rate: %u/s\r\n",
+                static_cast<unsigned int>(referee_protocol->BarrelHeat17mm()),
+                static_cast<unsigned int>(referee_protocol->robot_status.shooter_barrel_heat_limit),
+                static_cast<unsigned int>(referee_protocol->robot_status.shooter_barrel_cooling_value)
+            );
+            print("\r\n");
+        }
 #endif
 
         // Online info
         print("Comm Stat:  ");
         print_enabled("FS-i6X", usable);
 #if defined(HAS_REFEREE) || defined(HAS_MINIPC)
-        print_enabled("Referee", referee->IsOnline());
+        print_enabled("Referee", referee_comm != nullptr && referee_comm->IsOnline());
 #endif
         print("\r\n");
 
@@ -184,9 +220,11 @@ void RM_RTOS_Default_Task(const void* arg) {
         print("\r\n");
 #if defined(HAS_REFEREE) || defined(HAS_MINIPC)
         print("Ref Pwr En: ");
-        print_enabled("Chassis", referee->game_robot_status.mains_power_chassis_output);
-        print_enabled("Gimbal", referee->game_robot_status.mains_power_gimbal_output);
-        print_enabled("Shooter", referee->game_robot_status.mains_power_shooter_output);
+        if (referee_protocol != nullptr) {
+            print_enabled("Chassis", referee_protocol->robot_status.power_management_chassis_output);
+            print_enabled("Gimbal", referee_protocol->robot_status.power_management_gimbal_output);
+            print_enabled("Shooter", referee_protocol->robot_status.power_management_shooter_output);
+        }
         print("\r\n");
 #endif
 

@@ -23,209 +23,142 @@
 #include "minipc_task.h"
 
 #include <cstring>
-#include <cmath>
 
-#include "bsp_thread.h"
-#include "bsp_uart.h"
+#include "bsp_os.h"
+#include "bsp_usb.h"
 #include "chassis_task.h"
 #include "gimbal_task.h"
-#include "protocol.h"
 #include "referee_task.h"
+#include "shoot_task.h"
 
 bsp::VirtualUSB* minipc_usb = nullptr;
-seer::MiniPCHostUSB* minipc = nullptr;
+host::ByteLink* minipc_link = nullptr;
+host::Host* minipc = nullptr;
 
-bsp::Thread* minipc_thread = nullptr;
+osThreadId_t minipcTaskHandle;
 
-bool seer::MiniPCHostUSB::ProcessDataRx(int cmd_id, const uint8_t* data, int length) {
-    if (cmd_id == communication::GIMBAL_CURRENT_STATUS) {
-        if (length != static_cast<int>(sizeof(imu_status)))
-            return false;
-        std::memcpy(&imu_status, data, sizeof(imu_status));
-        return true;
-    }
-    const uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    const bool accepted = communication::HostUSB::ProcessDataRx(cmd_id, data, length);
-    if (accepted && cmd_id == communication::ROBOT_MOVE_SPEED) {
-        autopilot_rx_ms_ = HAL_GetTick();
-        autopilot_received_ = true;
-    } else if (accepted && cmd_id == communication::TARGET_ANGLE) {
-        autoaim_rx_ms_ = HAL_GetTick();
-        autoaim_received_ = true;
-    }
-    __set_PRIMASK(primask);
-    return accepted;
+bool read_autopilot(host::host_navigation_cmd_t& command) {
+    if (minipc == nullptr || !minipc->NavigationValid())
+        return false;
+    command = minipc->navigation;
+    return true;
 }
 
-bool seer::MiniPCHostUSB::ReadAutopilot(communication::robot_move_t& command) const {
-    const uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    command = robot_move;
-    const bool fresh = autopilot_received_ && HAL_GetTick() - autopilot_rx_ms_ <= kMiniPCCommandTimeoutMs;
-    __set_PRIMASK(primask);
-    return fresh && std::isfinite(command.target_x) && std::isfinite(command.target_y) &&
-           std::isfinite(command.target_turn);
+bool read_autoaim(host::host_aim_cmd_t& command) {
+    if (minipc == nullptr || !minipc->AimValid())
+        return false;
+    command = minipc->aim;
+    return fabsf(command.pitch) <= PI / 2 && fabsf(command.yaw) <= PI;// 角度合法判断
 }
-
-bool seer::MiniPCHostUSB::ReadAutoAim(communication::target_angle_t& command) const {
-    const uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    command = target_angle;
-    const bool fresh = autoaim_received_ && HAL_GetTick() - autoaim_rx_ms_ <= kMiniPCCommandTimeoutMs;
-    __set_PRIMASK(primask);
-    return fresh && std::isfinite(command.target_pitch) && std::isfinite(command.target_yaw) &&
-           std::fabs(command.target_pitch) <= PI / 2 && std::fabs(command.target_yaw) <= PI;
-}
-
-void seer::MiniPCHostUSB::InvalidateControl() {
-    const uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    autopilot_received_ = false;
-    autoaim_received_ = false;
-    __set_PRIMASK(primask);
-}
-
-int seer::MiniPCHostUSB::ProcessDataTx(int cmd_id, uint8_t* data) {
-    if (cmd_id == communication::GAME_STATUS) {
-        std::memcpy(data, &game_status, sizeof(game_status));
-        return sizeof(game_status);
-    }
-    if (cmd_id == communication::GAME_ROBOT_STATUS) {
-        std::memcpy(data, &game_robot_status, sizeof(game_robot_status));
-        return sizeof(game_robot_status);
-    }
-    if (cmd_id == communication::GIMBAL_CURRENT_STATUS) {
-        std::memcpy(data, &imu_status, sizeof(imu_status));
-        return sizeof(imu_status);
-    }
-    return communication::HostUSB::ProcessDataTx(cmd_id, data);
-}
-
-const osThreadAttr_t minipc_thread_attr_ =
-    {.name = "MiniPCTask",
-     .attr_bits = osThreadDetached,
-     .cb_mem = nullptr,
-     .cb_size = 0,
-     .stack_mem = nullptr,
-     .stack_size = 256 * 4,
-     .priority = (osPriority_t)osPriorityHigh,
-     .tz_module = 0,
-     .reserved = 0};
-
-void minipc_task(void* args);
-
-const bsp::thread_init_t thread_init = {
-    .func = minipc_task,
-    .args = nullptr,
-    .attr = minipc_thread_attr_,
-};
 
 void init_minipc() {
     minipc_usb = new bsp::VirtualUSB();
-    minipc = new seer::MiniPCHostUSB(minipc_usb, 300, 300);
+    minipc_usb->SetupRx(1024);
+    minipc_usb->SetupTx(1024);
+    minipc_link = new host::UsbLink(minipc_usb);
+    minipc = new host::Host(*minipc_link);
+    // 静态构型信息初始化
+    minipc->version.host_version = host::HOST_PROTOCOL_VERSION;
+    minipc->version.referee_season = REFEREE_SEASON;
+    minipc->version.robot_type = 7;    // 7 为哨兵
+    minipc->version.chassis_type = 2;  // 2 为 omni 全向轮
+    minipc->version.gimbal_type = 2;   // 2 为 gimbal_DoubleYaw 大小 yaw
 
-    // Start mini pc thread
-    minipc_thread = new bsp::Thread(thread_init);
-    minipc_thread->Start();
+    // 将 host 挂接为裁判系统原始帧转发下游
+    if (referee_comm != nullptr) {
+        referee_comm->SetForwardSink(minipc);
+    }
 }
 
-void minipc_task(void* args) {
-    UNUSED(args);
-    // MiniPC initialization precedes gimbal initialization.
+void minipcTask(void* arg) {
+    UNUSED(arg);
+    // 等待云台初始化完成
     while (lower_yaw_motor == nullptr || gimbal_param == nullptr) {
         osDelay(1);
     }
-    uint16_t i = 0;
-    while (true) {
-        const RobotState state = robot;
-        i++;
-        if (i % 2 == 0) {
-            minipc->imu_status.pitch = dm_imu->INS_angle[1];
-            minipc->imu_status.roll = dm_imu->INS_angle[2];
-            minipc->imu_status.upper_yaw = dm_imu->INS_angle[0];
-            minipc->imu_status.lower_yaw = lower_yaw_motor->GetTheta() - gimbal_param->lower_yaw_offset_;
-            minipc->imu_status.roboid = referee->game_robot_status.robot_id;
-            minipc->Transmit(communication::GIMBAL_CURRENT_STATUS);
-        }
-        if (i % 10 == 0) {
-            minipc->chassis_current_status.chassis_enabled = robot_running(state) && state.chassis != ChassisMode::STOP;
-            minipc->chassis_current_status.speed_x = chassis_vx;
-            minipc->chassis_current_status.speed_y = chassis_vy;
-            minipc->chassis_current_status.speed_turn = chassis_vt;
-            minipc->Transmit(communication::CHASSIS_CURRENT_STATUS);
-        }
-        if (i % 20 == 0) {
-            minipc->autoaim_enable.autoaim_enabled = state.mode == RobotMode::AUTO;
-            minipc->Transmit(communication::AUTOAIM_ENABLE);
-        }
-        if (i % 100 == 0) {
-            // 0x0201: upload the complete referee payload, including remain_HP/max_HP, at 10 Hz.
-            const uint32_t primask = __get_PRIMASK();
-            __disable_irq();
-            std::memcpy(&minipc->game_robot_status, &referee->game_robot_status,
-                        sizeof(minipc->game_robot_status));
-            __set_PRIMASK(primask);
-            minipc->Transmit(communication::GAME_ROBOT_STATUS);
-        }
 
-        if (i == 1000) {
-            // 0x0001: upload the complete referee game status at 1 Hz.
-            const uint32_t primask = __get_PRIMASK();
-            __disable_irq();
-            std::memcpy(&minipc->game_status, &referee->game_status, sizeof(minipc->game_status));
-            __set_PRIMASK(primask);
-            minipc->Transmit(communication::GAME_STATUS);
-            // Secend event
-            minipc->robot_status_upload.robot_id = referee->game_robot_status.robot_id;
-            minipc->robot_status_upload.vision_reset = 0;
-            minipc->robot_status_upload.location_data[0] = 0;
-            minipc->robot_status_upload.location_data[1] = 0;
-            // 临时自瞄测试：固定上传未阵亡；恢复时删除下一行并取消下面两行注释。
-            minipc->robot_status_upload.is_killed = 0;
-            // minipc->robot_status_upload.is_killed = (referee->game_robot_status.remain_HP == 0);
-            // minipc->robot_status_upload.is_killed |= !robot_running(state);
-            // AUTO stays advertised while waiting for fresh autopilot commands.
-            switch (state.mode == RobotMode::AUTO ? ChassisMode::AUTOPILOT : state.chassis) {
-                case ChassisMode::FOLLOW:
-                    minipc->robot_status_upload.robot_mode = 1;
-                    break;
-                case ChassisMode::SPIN:
-                    minipc->robot_status_upload.robot_mode = 2;
-                    break;
-                case ChassisMode::AUTOPILOT:
-                    minipc->robot_status_upload.robot_mode = 5;
-                    break;
-                default:
-                    minipc->robot_status_upload.robot_mode = 0;
-                    break;
-            }
-            switch (state.friction) {
-                case FrictionMode::READY:
-                    minipc->robot_status_upload.robot_fric_mode = 1;
-                    break;
-                default:
-                    minipc->robot_status_upload.robot_fric_mode = 0;
-                    break;
-            }
-            switch (state.shoot) {
-                case ShootMode::SINGLE:
-                    // 单发状态未必会更新，并且未来可能会直接全部突突突取消单发模式
-                    minipc->robot_status_upload.robot_shoot_mode = 1;
-                    break;
-                case ShootMode::BURST:
-                    minipc->robot_status_upload.robot_shoot_mode = 2;
-                    break;
-                default:
-                    minipc->robot_status_upload.robot_shoot_mode = 0;
-                    break;
-            }
-            minipc->robot_status_upload.supercapacitor_enabled = 0;
-            minipc->robot_status_upload.robot_module_online = 0xff;
-            minipc->robot_status_upload.is_double_gimbal = 0;
-            minipc->Transmit(communication::ROBOT_STATUS_UPLOAD);
-            i = 0;
+    while (true) {
+        const uint32_t now = HAL_GetTick();
+        const RobotState state = robot;
+        // 1. 0x0500 版本与运行时间 (1Hz 由 Host::Pump 内部调度发出)
+        minipc->version.uptime_ms = now;
+
+        // 2. 0x0503 云台姿态与自瞄使能 (500Hz)
+        minipc->gimbal_status.gimbal_enable = robot_running(state) && dm_imu->EulerReady();
+        minipc->gimbal_status.autoaim_enabled = state.mode == RobotMode::AUTO;
+        minipc->gimbal_status.pitch_angle = dm_imu->INS_angle[1];
+        minipc->gimbal_status.yaw_angle = dm_imu->INS_angle[0];
+        minipc->gimbal_status.roll_angle = dm_imu->INS_angle[2];
+        minipc->gimbal_status.upper_yaw_angle = gimbal->getUpperYawByMotor();
+        minipc->gimbal_status.fold_yaw_angle = 0.0f;
+
+        // 3. 0x0502 底盘状态 (100Hz)
+        control::chassis_state chassis_fb{};
+        const bool chassis_fb_valid = get_chassis_feedback(chassis_fb);
+        minipc->chassis_status.chassis_enabled = robot_running(state) && state.chassis != ChassisMode::STOP;
+        minipc->chassis_status.speed_x = chassis_fb_valid ? chassis_fb.feedback_vx : 0.0f;
+        minipc->chassis_status.speed_y = chassis_fb_valid ? chassis_fb.feedback_vy : 0.0f;
+        minipc->chassis_status.speed_turn = chassis_fb_valid ? chassis_fb.feedback_vt : 0.0f;
+        minipc->chassis_status.feedback_angle =
+            wrapc<float>(gimbal->getUpperYawByMotor() + gimbal->getLowerYawByMotor(), -PI, PI);
+
+        // 4. 0x0504 发射状态 (50Hz)
+        minipc->shoot_status.shoot_enable = robot_running(state);
+        minipc->shoot_status.fric_state =
+            (state.friction == FrictionMode::READY) ? 2 : (state.friction == FrictionMode::PREPARING ? 1 : 0);
+        minipc->shoot_status.load_state = jam_notify_flags ? 2 : (state.shoot != ShootMode::STOP ? 1 : 0);
+        // shot_count 记录实际发射脉冲数
+        minipc->shoot_status.shot_count = static_cast<uint16_t>(state.single_shot_sequence);
+
+        // 5. 0x0501 机器人状态汇总 (1Hz)
+        uint8_t enable_bits = 0;
+        if (state.chassis != ChassisMode::STOP)
+            enable_bits |= (1 << 0);
+        if (robot_running(state))
+            enable_bits |= (1 << 1);
+        if (state.friction == FrictionMode::READY)
+            enable_bits |= (1 << 2);
+        minipc->robot_status.enable = enable_bits;
+
+        controller::I6xState rc_state_placeholder{};
+        minipc->robot_status.controller_online = read_sbus(rc_state_placeholder) ? 1 : 0;
+        switch (state.mode == RobotMode::AUTO ? ChassisMode::AUTOPILOT : state.chassis) {
+            case ChassisMode::FOLLOW:
+                minipc->robot_status.robot_mode = 1;
+                break;
+            case ChassisMode::SPIN:
+                minipc->robot_status.robot_mode = 2;
+                break;
+            case ChassisMode::AUTOPILOT:
+                minipc->robot_status.robot_mode = 3;
+                break;
+            default:
+                minipc->robot_status.robot_mode = 0;
+                break;
         }
+        minipc->robot_status.fric_mode =
+            (state.friction == FrictionMode::READY) ? 2 : (state.friction == FrictionMode::PREPARING ? 1 : 0);
+        switch (state.shoot) {
+            case ShootMode::SINGLE:
+                minipc->robot_status.shoot_mode = 1;
+                break;
+            case ShootMode::BURST:
+                minipc->robot_status.shoot_mode = 2;
+                break;
+            default:
+                minipc->robot_status.shoot_mode = 0;
+                break;
+        }
+        uint8_t module_online_bits = 0;
+        if (dm_imu != nullptr && dm_imu->EulerReady())
+            module_online_bits |= (1 << 3);
+        if (referee_comm != nullptr && referee_comm->IsOnline())
+            module_online_bits |= (1 << 4);
+        minipc->robot_status.module_online = module_online_bits;
+
+        // 执行统一发送调度及转发队列排空
+        minipc->Pump(now);
+
         osDelay(1);
     }
 }

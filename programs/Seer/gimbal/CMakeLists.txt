@@ -17,4 +17,5 @@ uicrm_add_arm_executable(${PROJECT_NAME}_typeC
         INCLUDES include
         DEFINES HAS_MINIPC
         DEFINES HAS_REFEREE
+        DEFINES REFEREE_SEASON=2026
 )

@@ -71,7 +71,8 @@ namespace {
     // 电机 bit0~3：FL/FR/BL/BR；状态 bit0~3：使能/IMU 已校准/错误/功率限制开启。
     // 这里保留原始状态；是否可用于控制，由 get_chassis_feedback() 判断。
     void receive_chassis_feedback(ChassisLinkStatus& status) {
-        status.feedback_fresh = chassis_can_bridge->ReadFeedback(status.feedback, status.motors_online, status.status_flags);
+        status.feedback_fresh =
+            chassis_can_bridge->ReadFeedback(status.feedback, status.motors_online, status.status_flags);
     }
 
     // 云台使用运动反馈的条件：帧未过期、IMU 已校准、无错误、所需电机全部在线。
@@ -95,11 +96,15 @@ namespace {
         control::chassis_power power{};
         power.enabled = true;
 #ifdef HAS_REFEREE
-        power.buffer_percent = static_cast<uint8_t>(
-            clip<float>(referee->power_heat_data.chassis_power_buffer * 100.0f / 60.0f, 0.0f, 100.0f)
-        );
-        // buffer 倍率最高为 1，模型预算限制在 90 W，给 100 W 留余量。
-        power.max_watt = clip<float>(referee->game_robot_status.chassis_power_limit, 0.0f, 90.0f);
+        if (referee_protocol != nullptr) {
+            power.buffer_percent =
+                static_cast<uint8_t>(clip<float>(referee_protocol->BufferEnergy() * 100.0f / 60.0f, 0.0f, 100.0f));
+            // buffer 倍率最高为 1，模型预算限制在 90 W，给 100 W 留余量。
+            power.max_watt = clip<float>(referee_protocol->robot_status.chassis_power_limit, 0.0f, 90.0f);
+        } else {
+            power.buffer_percent = 50;
+            power.max_watt = 90;
+        }
 #else
         power.buffer_percent = 50;
         power.max_watt = 90;
@@ -141,8 +146,8 @@ void chassisTask(void* arg) {
 
 #ifdef HAS_MINIPC
         if (state.chassis == ChassisMode::AUTOPILOT) {
-            communication::robot_move_t autopilot{};
-            if (minipc == nullptr || !minipc->ReadAutopilot(autopilot)) {
+            host::host_navigation_cmd_t autopilot{};
+            if (!read_autopilot(autopilot)) {
                 kill_chassis();
                 chassis_ease_vx = Ease(0, 1.0f);
                 chassis_ease_vy = Ease(0, 1.0f);
@@ -151,12 +156,12 @@ void chassisTask(void* arg) {
                 osDelay(CHASSIS_OS_DELAY);
                 continue;
             }
-            // 导航输入使用车体坐标：x 向前、y 向右。
+            // 导航输入使用车体坐标：x 向前、y 向右（发送端已取反/对齐）。
             // 底盘内部 x 向右、y 向前，只交换轴，不再按 IMU 或云台 yaw 旋转。
-            chassis_vx = autopilot.target_y;
-            chassis_vy = autopilot.target_x;
+            chassis_vx = autopilot.vy;
+            chassis_vy = autopilot.vx;
             // 导航给定非零转速即可边自转边平移；不叠加手动小陀螺转速。
-            chassis_vt = autopilot.target_turn;
+            chassis_vt = autopilot.wz;
         } else
 #endif
         {
@@ -187,7 +192,8 @@ void chassisTask(void* arg) {
             }
 
             // 仅手动平移按枪口实际朝向转换到底盘坐标系。
-            const float relative_yaw = wrapc<float>(gimbal->getUpperYawByMotor() + gimbal->getLowerYawByMotor(), -PI, PI);
+            const float relative_yaw =
+                wrapc<float>(gimbal->getUpperYawByMotor() + gimbal->getLowerYawByMotor(), -PI, PI);
             const float sin_yaw = arm_sin_f32(relative_yaw);
             const float cos_yaw = arm_cos_f32(relative_yaw);
 
@@ -207,7 +213,8 @@ void chassisTask(void* arg) {
                     chassis_vt_pid_error = 0;
                 }
 
-                static control::ConstrainedPID* chassis_vt_pid = new control::ConstrainedPID(4 / (2 * PI), 0, 0, 0.5, 1);
+                static control::ConstrainedPID* chassis_vt_pid =
+                    new control::ConstrainedPID(4 / (2 * PI), 0, 0, 0.5, 1);
                 // 底盘转速正方向与统一 yaw 朝向相反（参照 Ares）。
                 // 正的枪口相对角需要负的转速指令，底盘才能向枪口朝向靠拢。
                 float vt = -chassis_vt_pid->ComputeOutput(chassis_vt_pid_error);

@@ -19,46 +19,32 @@
  ###########################################################*/
 
 #pragma once
-#include "protocol.h"
+#include <cstdint>
+#include "cmsis_os2.h"
+#include "host.h"
+#include "host_protocol.h"
+#include "main.h"
 
-namespace seer {
-    constexpr uint32_t kMiniPCCommandTimeoutMs = 300;
+extern host::ByteLink* minipc_link;
+extern host::Host* minipc;
 
-    // Payload of 0x0502; Protocol supplies the existing header and CRC16.
-    struct __packed imu_status_t {
-        float pitch;
-        float roll;
-        float upper_yaw;
-        float lower_yaw;
-        uint8_t roboid;
-    };
-    static_assert(sizeof(imu_status_t) == 17, "MiniPC IMU payload must be 17 bytes");
-
-    class MiniPCHostUSB : public communication::HostUSB {
-      public:
-        using communication::HostUSB::HostUSB;
-        imu_status_t imu_status{};
-        // Keep the referee command IDs and packed payload layouts for MiniPC uploads.
-        communication::game_status_t game_status{};
-        communication::game_robot_status_t game_robot_status{};
-
-        // Independent packet ages: other MiniPC traffic cannot keep stale control alive.
-        bool ReadAutopilot(communication::robot_move_t& command) const;
-        bool ReadAutoAim(communication::target_angle_t& command) const;
-        void InvalidateControl();
-
-      protected:
-        bool ProcessDataRx(int cmd_id, const uint8_t* data, int length) override;
-        int ProcessDataTx(int cmd_id, uint8_t* data) override;
-
-      private:
-        uint32_t autopilot_rx_ms_ = 0;
-        uint32_t autoaim_rx_ms_ = 0;
-        bool autopilot_received_ = false;
-        bool autoaim_received_ = false;
-    };
-}
-
-extern seer::MiniPCHostUSB* minipc;
+// 导航指令仍在超时窗口内时读出。非有限速度已在 Host 收包时丢弃。
+bool read_autopilot(host::host_navigation_cmd_t& command);
+// 自瞄指令仍在超时窗口内，且 pitch、yaw 为合法弧度时读出。
+bool read_autoaim(host::host_aim_cmd_t& command);
 
 void init_minipc();
+
+extern osThreadId_t minipcTaskHandle;
+const osThreadAttr_t minipcTaskAttribute =
+    {.name = "minipcTask",
+     .attr_bits = osThreadDetached,
+     .cb_mem = nullptr,
+     .cb_size = 0,
+     .stack_mem = nullptr,
+     .stack_size = 512 * 4,
+     .priority = (osPriority_t)osPriorityHigh,
+     .tz_module = 0,
+     .reserved = 0};
+
+void minipcTask(void* arg);

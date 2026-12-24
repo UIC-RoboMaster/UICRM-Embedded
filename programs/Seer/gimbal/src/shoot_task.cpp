@@ -68,15 +68,15 @@ void UpdateShoot() {
     // clang-format on
 
     const RobotState state = robot;
-    bool shoot_en = robot_running(state) && dm_imu->EulerReady() &&
-                    steering_motor->IsOnline() && flywheel_left->IsOnline() && flywheel_right->IsOnline();
+    bool shoot_en = robot_running(state) && dm_imu->EulerReady() && steering_motor->IsOnline() &&
+                    flywheel_left->IsOnline() && flywheel_right->IsOnline();
 #ifdef HAS_REFEREE
-    shoot_en = shoot_en && referee->game_robot_status.mains_power_shooter_output;
+    shoot_en = shoot_en &&
+               (referee_protocol != nullptr && referee_protocol->robot_status.power_management_shooter_output != 0);
 #endif
     if (robot.friction == FrictionMode::STOP)
         friction_started_ms = HAL_GetTick();
-    friction_aut.input(std::make_tuple(shoot_en && state.friction_requested,
-                                      HAL_GetTick() - friction_started_ms));
+    friction_aut.input(std::make_tuple(shoot_en && state.friction_requested, HAL_GetTick() - friction_started_ms));
     robot.friction = friction_aut.state();
 
     if (!shoot_en) {

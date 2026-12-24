@@ -21,19 +21,19 @@
 #include "referee_task.h"
 
 bsp::UART* referee_uart = nullptr;
-bsp::UART* refereerc_uart = nullptr;
-communication::Referee* referee = nullptr;
-communication::Referee* refereerc = nullptr;
+referee::Referee* referee_comm = nullptr;
+referee::season::Protocol* referee_protocol = nullptr;
+controller::RefereeRC* refereerc = nullptr;
 
 void init_referee() {
     referee_uart = new bsp::UART(&BOARD_UART1);
     referee_uart->SetBaudrate(115200);
     referee_uart->SetupRx(300);
     referee_uart->SetupTx(300);
-    referee = new communication::Referee(referee_uart);
 
-    // refereerc_uart = new bsp::UART(&huart1);
-    // refereerc_uart->SetupRx(300);
-    // refereerc_uart->SetupTx(300);
-    // refereerc = new communication::Referee(refereerc_uart);
+    referee_protocol = new referee::season::Protocol();
+    referee_comm = new referee::Referee(referee_uart, *referee_protocol);
+
+    // 裁判系统图传链路（VT13 遥控器接收），挂在 BOARD_UART2
+    refereerc = new controller::RefereeRC(&BOARD_UART2);
 }
