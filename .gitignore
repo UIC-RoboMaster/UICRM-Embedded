@@ -4,6 +4,9 @@ cmake-build-release
 build
 
 ### Clion Config
+.idea/runConfigurations/uicrm_generated_*_elf.xml
+.idea/runConfigurations/.uicrm-generated-configs.txt
+.idea/runConfigurations/.gitignore
 .idea/editor.xml
 .idea/misc.xml
 .idea/uicrm.iml
@@ -11,6 +14,7 @@ build
 .idea/workspace.xml
 .idea/.gitignore
 .idea/workspace.xml
+.idea/workspace.xml.uicrm.bak
 .idea/scopes
 .idea/codeStyles/Project.xml
 .idea/copilot.data.migration.*

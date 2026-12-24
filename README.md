@@ -149,9 +149,19 @@ Note that `Debug` builds run significantly slower due to disabled optimizations.
 
 #### Option A — CLion (Recommended)
 
-Select your target and click the **Run** button (or **Debug** for step-through debugging).
+CMake can generate OpenOCD configurations for all `uicrm_add_arm_executable()` targets
+(STM32F1/F4/H7 selected from the board MCU definition).
+Set `-DUICRM_GENERATE_CLION_OPENOCD=ON` manually in CLion's CMake options (default `OFF`) and
+reload CMake. Configurations are generated into `.idea/runConfigurations` and not committed;
+targets keep their `<target>.elf` names, with examples grouped by `example_<board>` and
+programs by `programs/<program>`. Reopen the project or restart CLion after configurations change.
 
-The default configuration assumes a **CMSIS-DAP** debugger. If you are using **ST-LINK**, change the debug probe in the CLion run configuration.
+- Generate/clean once: `cmake --build <build-dir> --target generate-clion-openocd` / `clean-clion-openocd`
+- Other profile: `-DUICRM_CLION_CMAKE_PROFILE=<name>` (default `Debug`); only one build directory may manage `.idea/runConfigurations`.
+- Reset defaults: `INIT` for examples, `RUN` for programs; override with `OPENOCD_CONFIG` / `OPENOCD_RESET INIT|RUN|HALT`.
+- Default `.cfg` uses CMSIS-DAP; for ST-LINK or other probes, provide a separate `.cfg` via `OPENOCD_CONFIG`.
+- Existing manual OpenOCD configurations are preserved. Stale local CLion workspace entries can be removed with
+  `python cmake/clean_clion_workspace.py . --remove-duplicate-cmake` (close CLion first).
 
 #### Option B — Command Line (OpenOCD)
 

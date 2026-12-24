@@ -38,7 +38,7 @@ jobs:
     - name: cmake
       run: |
         mkdir build && cd build
-        cmake -DCMAKE_BUILD_TYPE=Debug ..
+        cmake -DCMAKE_BUILD_TYPE=Debug -DUICRM_GENERATE_CLION_OPENOCD=ON ..
     # format check temporarily commented
     - name: format check
       run: make check-format
