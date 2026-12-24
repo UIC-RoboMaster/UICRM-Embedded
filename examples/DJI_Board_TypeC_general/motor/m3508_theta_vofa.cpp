@@ -18,12 +18,14 @@
 # <https://www.gnu.org/licenses/>.                         #
 ###########################################################*/
 
-#include "MotorCanBase.h"
+#include "DjiMotorBase.h"
 #include "bsp_gpio.h"
+#include "bsp_os.h"
 #include "bsp_print.h"
 #include "cmsis_os.h"
 #include "main.h"
 #include "pid.h"
+#include "tim.h"
 #include "vofa.h"
 
 #define KEY_GPIO_GROUP KEY_GPIO_Port
@@ -79,7 +81,7 @@ static void vofaTask(void* arg) {
         ch_omega_actual = motor1->GetOutputShaftOmega();
         ch_output = static_cast<float>(motor1->GetOutput());
         // 角度环 PID 的输出（即速度环的目标），用于观察串级环路
-        ch_theta_pid_out = motor1->GetPIDState(driver::MotorCANBase::THETA).output;
+        ch_theta_pid_out = motor1->GetPIDState(driver::DjiMotorBase::THETA).output;
 
         vofa.Send();
         osDelay(2);  // 500 Hz 发送波形
@@ -87,9 +89,11 @@ static void vofaTask(void* arg) {
 }
 
 void RM_RTOS_Init() {
+    bsp::SetHighresClockTimer(&BOARD_TIM_SYS);
+
     // VOFA+ 走二进制 JustFloat，提高波特率以支持高频波形，且不要再用 print()/clear_screen()
     print_use_uart(&huart1, true, 921600);
-    can1 = new bsp::CAN(&hcan1, true);
+    can1 = new bsp::CAN(&hcan1, false);
     motor1 = new driver::Motor3508(can1, 0x201);
     motor1->SetTransmissionRatio(19);
     control::ConstrainedPID::PID_Init_t theta_pid_init = {
@@ -105,7 +109,7 @@ void RM_RTOS_Init() {
         .derivative_filtering_coefficient = 0,         // 微分滤波系数
         .mode = control::ConstrainedPID::OutputFilter  // 输出滤波
     };
-    motor1->ReInitPID(theta_pid_init, driver::MotorCANBase::THETA);
+    motor1->ReInitPID(theta_pid_init, driver::DjiMotorBase::THETA);
     control::ConstrainedPID::PID_Init_t omega_pid_init = {
         .kp = 2500,
         .ki = 3,
@@ -122,8 +126,8 @@ void RM_RTOS_Init() {
                 control::ConstrainedPID::Trapezoid_Intergral |  // 梯形积分
                 control::ConstrainedPID::ChangingIntegralRate,  // 变速积分
     };
-    motor1->ReInitPID(omega_pid_init, driver::MotorCANBase::OMEGA);
-    motor1->SetMode(driver::MotorCANBase::THETA | driver::MotorCANBase::OMEGA);
+    motor1->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
+    motor1->SetMode(driver::DjiMotorBase::THETA | driver::DjiMotorBase::OMEGA);
 
     // Snail need to be run at idle throttle for some
     HAL_Delay(1000);

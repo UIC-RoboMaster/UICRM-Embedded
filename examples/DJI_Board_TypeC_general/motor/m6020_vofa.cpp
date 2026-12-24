@@ -18,12 +18,14 @@
 # <https://www.gnu.org/licenses/>.                         #
 ###########################################################*/
 
-#include "MotorCanBase.h"
+#include "DjiMotorBase.h"
 #include "bsp_gpio.h"
+#include "bsp_os.h"
 #include "bsp_print.h"
 #include "cmsis_os.h"
 #include "main.h"
 #include "pid.h"
+#include "tim.h"
 #include "vofa.h"
 
 #define KEY_GPIO_GROUP KEY_GPIO_Port
@@ -77,13 +79,15 @@ static void vofaTask(void* arg) {
 }
 
 void RM_RTOS_Init() {
+    bsp::SetHighresClockTimer(&BOARD_TIM_SYS);
+
     // VOFA+ 走二进制 JustFloat，提高波特率以支持高频波形，且不要再用 print()/clear_screen()
     print_use_uart(&huart1, true, 921600);
-    can1 = new bsp::CAN(&hcan2, false);
-    motor1 = new driver::Motor6020(can1, 0x20A, 0x2fe);
+    can1 = new bsp::CAN(&hcan1, true);
+    motor1 = new driver::Motor6020(can1, 0x209, 0x2fe);
     motor1->SetTransmissionRatio(1);
     control::ConstrainedPID::PID_Init_t omega_pid_init = {
-        .kp = 200,
+        .kp = 80,
         .ki = 1,
         .kd = 0,
         .max_out = 16384,
@@ -98,8 +102,8 @@ void RM_RTOS_Init() {
                 control::ConstrainedPID::Trapezoid_Intergral |  // 梯形积分
                 control::ConstrainedPID::ChangingIntegralRate,  // 变速积分
     };
-    motor1->ReInitPID(omega_pid_init, driver::MotorCANBase::OMEGA);
-    motor1->SetMode(driver::MotorCANBase::OMEGA | driver::MotorCANBase::ABSOLUTE);
+    motor1->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
+    motor1->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::ABSOLUTE);
 
     // Snail need to be run at idle throttle for some
     HAL_Delay(1000);
