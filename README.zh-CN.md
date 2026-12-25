@@ -149,9 +149,17 @@ make -j$(nproc)
 
 #### 方式 A — CLion（推荐）
 
-选择目标，点击 **Run** 按钮（或点击 **Debug** 进行单步调试）。
+CMake 可为所有 `uicrm_add_arm_executable()` 目标自动生成 OpenOCD 配置（按板型选择 STM32F1/F4/H7）。
+在 CLion 的 CMake 选项里手动添加 `-DUICRM_GENERATE_CLION_OPENOCD=ON`（默认 `OFF`）并重新加载。
+配置生成到 `.idea/runConfigurations`（不入库），目标名仍为 `<目标名>.elf`，示例按
+`example_<板型>`、程序按 `programs/<程序目录>` 分组。配置有变化后需重新打开项目或重启 CLion。
 
-默认配置使用 **CMSIS-DAP** 调试器。如果使用 **ST-LINK**，请在 CLion 运行配置中切换调试探针。
+- 单次生成/清理：`cmake --build <构建目录> --target generate-clion-openocd` / `clean-clion-openocd`
+- 其他 profile：`-DUICRM_CLION_CMAKE_PROFILE=<名称>`（默认 `Debug`）；同一 `.idea/runConfigurations` 只允许一个构建目录管理。
+- 重置默认：示例 `INIT`、程序 `RUN`；可用 `OPENOCD_CONFIG` / `OPENOCD_RESET INIT|RUN|HALT` 覆盖。
+- 默认 `.cfg` 使用 CMSIS-DAP；ST-LINK 等其他探针请通过 `OPENOCD_CONFIG` 提供独立 `.cfg`。
+- 已有手动 OpenOCD 配置会保留。CLion workspace 中的旧配置可用
+  `python cmake/clean_clion_workspace.py . --remove-duplicate-cmake` 清理（需先关闭 CLion）。
 
 #### 方式 B — 命令行（OpenOCD）
 
