@@ -24,34 +24,33 @@
 
 // basic information of gimbal
 const control::gimbal_data_t gimbal_init_data = {
-    .pitch_offset_ = 0,
-    .yaw_offset_ = 0,
-    .pitch_max_ = 3.00f,
-    .yaw_max_ = PI,
-    .yaw_circle_ = true,
-    .pitch_inverted = false,
-    .yaw_inverted = true,
-    .pitch_eposition = 0,
-    .yaw_eposition = 0,
+    .pitch_max_ = 20.0f * PI / 180.0f,
 };
 
-/**
- * @brief 达妙 MIT 模式的电机参数
- */
-struct gimbal_pid_params_t {
-    float pitch_kp;      ///< pitch 位置增益
-    float pitch_kd;      ///< pitch 速度增益
-    float pitch_t_ff;    ///< pitch 前馈力矩 [N·m]，用于抵消炮管重力
+// 相机云台台架参数，数值以 camera_bench 为准
+struct GimbalConfig {
+    float deg = 3.14159265f / 180.0f;
+    float home_speed = 0.5f;  // 回零速度 [rad/s]
+
+    struct {
+        uint16_t id = 0x002;
+        uint16_t master_id = 0x000;
+        float speed = 3.5f;  // MIT 目标角变化率 [rad/s]
+        float kp = 15.0f;
+        float kd = 2.0f;
+        float pmax = 0.9f;   // rad
+        float vmax = 10.0f;  // rad/s
+        float tmax = 28.0f;  // N·m
+        float sign = -1.0f;
+    } pitch;
+
+    struct {
+        uint16_t id = 0x001;
+        uint16_t master_id = 0x000;
+        float speed = 1.0f;  // TODO: 遥控杆改变位置目标的速度 [rad/s]
+        float max_speed = 1.0f;  // TODO: POS_VEL 速度限制 [rad/s]
+        float sign = 1.0f;  // TODO: 根据电机安装方向设置为 1.0f 或 -1.0f
+    } yaw;
 };
 
-// TODO(user): 两套参数均为占位值，需装/不装炮管分别整定
-constexpr gimbal_pid_params_t WithoutBarrel = {
-    .pitch_kp = 13.3f,
-    .pitch_kd = 0.88f,
-    .pitch_t_ff = 0,
-};
-constexpr gimbal_pid_params_t WithBarrel = {
-    .pitch_kp = 13.3f,
-    .pitch_kd = 0.88f,
-    .pitch_t_ff = -5.46f,
-};
+inline constexpr GimbalConfig gimbal_cfg = {};

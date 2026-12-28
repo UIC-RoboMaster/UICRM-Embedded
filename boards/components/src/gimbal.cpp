@@ -20,7 +20,7 @@
 
 #include "gimbal.h"
 
-#include "DjiMotorBase.h"
+#include "CanMotorBase.h"
 #include "utils.h"
 
 namespace control {
@@ -47,7 +47,7 @@ namespace control {
         return &data_;
     }
 
-    void Gimbal::Update() {
+    void Gimbal::UpdatePitch() {
         pitch_angle_ = wrapping_clip<float>(pitch_angle_, pitch_lower_limit_, pitch_upper_limit_, 0, 2 * PI);
         // 目标角在本控制器内是 [0, 2π) 的绝对编码角（例如 5.28 等价于 -1.0）。
         // DJI 电机的 SetTarget 内部按最短路径折返，而 DM 这类绝对角电机不会：
@@ -65,6 +65,10 @@ namespace control {
         //
         //        float po_in = pitch_motor_->GetOmegaDelta(pt_out);
         //        float po_out = pitch_omega_pid_->ComputeConstrainedOutput(po_in);
+    }
+
+    void Gimbal::Update() {
+        UpdatePitch();
 
         if (!data_.yaw_circle_) {
             yaw_angle_ = wrapping_clip<float>(yaw_angle_, yaw_lower_limit_, yaw_upper_limit_, 0, 2 * PI);

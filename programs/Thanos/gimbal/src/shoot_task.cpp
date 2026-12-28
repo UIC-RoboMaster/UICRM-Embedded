@@ -23,11 +23,11 @@
 // 摩擦轮
 driver::Motor3508* flywheel_left = nullptr;
 driver::Motor3508* flywheel_right = nullptr;
+driver::Motor3508* flywheel_down = nullptr;
 // driver::Motor2006* flywheel_up = nullptr;
 
 // 供弹
 driver::Motor3508* steering_motor = nullptr;
-driver::Motor2006* steering_up = nullptr;
 
 // 卡弹
 bool jam_notify_flags = false;
@@ -178,8 +178,9 @@ void shootTask(void* arg) {
 }
 
 void init_shoot() {
-    flywheel_left = new driver::Motor3508(can2, 0x201);
-    flywheel_right = new driver::Motor3508(can2, 0x202);
+    flywheel_down = new driver::Motor3508(can2, 0x201);
+    flywheel_left = new driver::Motor3508(can2, 0x202);
+    flywheel_right = new driver::Motor3508(can2, 0x203);
     flywheel_left->SetTransmissionRatio(1);
     flywheel_right->SetTransmissionRatio(1);
 
@@ -205,45 +206,9 @@ void init_shoot() {
     flywheel_left->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED);
     flywheel_right->SetMode(driver::DjiMotorBase::OMEGA);
 
-    steering_up = new driver::Motor2006(can2, 0x203);
-    steering_up->SetTransmissionRatio(36);
-    control::ConstrainedPID::PID_Init_t enhance_omega_pid_init = {
-        .kp = 1000,
-        .ki = 1,
-        .kd = 0,
-        .max_out = 10000,
-        .max_iout = 4000,
-        .deadband = 0,                                          // 死区
-        .A = 3 * PI,                                            // 变速积分所能达到的最大值为A+B
-        .B = 2 * PI,                                            // 启动变速积分的死区
-        .output_filtering_coefficient = 0.1,                    // 输出滤波系数
-        .derivative_filtering_coefficient = 0,                  // 微分滤波系数
-        .mode = control::ConstrainedPID::Integral_Limit |       // 积分限幅
-                control::ConstrainedPID::OutputFilter |         // 输出滤波
-                control::ConstrainedPID::Trapezoid_Intergral |  // 梯形积分
-                control::ConstrainedPID::ChangingIntegralRate,  // 变速积分
-    };
-    control::ConstrainedPID::PID_Init_t enhance_theta_pid_init = {
-        .kp = 20,
-        .ki = 0,
-        .kd = 0,
-        .max_out = 2 * PI,
-        .max_iout = 0,
-        .deadband = 0,                                 // 死区
-        .A = 0,                                        // 变速积分所能达到的最大值为A+B
-        .B = 0,                                        // 启动变速积分的死区
-        .output_filtering_coefficient = 0.1,           // 输出滤波系数
-        .derivative_filtering_coefficient = 0,         // 微分滤波系数
-        .mode = control::ConstrainedPID::OutputFilter  // 输出滤波
-
-    };
-    steering_up->ReInitPID(enhance_theta_pid_init, driver::DjiMotorBase::THETA);
-    steering_up->ReInitPID(enhance_omega_pid_init, driver::DjiMotorBase::OMEGA);
-    steering_up->SetMode(driver::DjiMotorBase::THETA | driver::DjiMotorBase::OMEGA);
-
     steering_motor = new driver::Motor3508(can1, 0x201);
-
     steering_motor->SetTransmissionRatio(71);
+
     control::ConstrainedPID::PID_Init_t steering_theta_pid_init = {
         .kp = 20,
         .ki = 0,
@@ -281,11 +246,10 @@ void init_shoot() {
     steering_motor->SetMode(driver::DjiMotorBase::THETA | driver::DjiMotorBase::OMEGA);
 
     steering_motor->RegisterErrorCallback(jam_callback, steering_motor);
-    // laser = new bsp::Laser(&htim3, 3, 1000000);
 }
 void kill_shoot() {
     steering_motor->Disable();
+    flywheel_down->Disable();
     flywheel_left->Disable();
-    steering_up->Disable();
     flywheel_right->Disable();
 }

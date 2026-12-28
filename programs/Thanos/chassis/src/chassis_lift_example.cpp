@@ -40,8 +40,9 @@ controller::DBUS* dbus = nullptr;
 void RM_RTOS_Init() {
     bsp::SetHighresClockTimer(&BOARD_TIM_SYS);
     HAL_Delay(200);
-    print_use_uart(&huart1);
-    can = new bsp::CAN(&hcan1, true);
+    // print_use_uart(&huart1);
+    print_use_rtt();
+    can = new bsp::CAN(&hcan2, true);
     fl_motor = new driver::Motor3508(can, 0x202);
     fr_motor = new driver::Motor3508(can, 0x201);
     bl_motor = new driver::Motor3508(can, 0x203);
@@ -214,6 +215,8 @@ void RM_RTOS_Default_Task(const void* args) {
             RightLift_motor->Enable();
         }
 
+        LeftLift_motor->PrintData();
+        RightLift_motor->PrintData();
         osDelay(10);
     }
 }

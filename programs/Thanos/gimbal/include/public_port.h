@@ -20,6 +20,8 @@
 
 #pragma once
 #include "bsp_can.h"
+#include "can_bridge.h"
 extern bsp::CAN* can1;
 extern bsp::CAN* can2;
+extern communication::CanBridge* can_bridge;
 void init_can();

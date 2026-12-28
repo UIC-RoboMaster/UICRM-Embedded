@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include "DjiMotorBase.h"
+#include "CanMotorBase.h"
 #include "pid.h"
 #include "utils.h"
 
@@ -112,6 +112,12 @@ namespace control {
          * @note does not command the motor immediately
          */
         void Update();
+
+        /**
+         * @brief 仅更新 pitch 电机输出
+         * @brief update only the pitch motor output
+         */
+        void UpdatePitch();
 
         /**
          * @brief 基于当前传感器数据更新云台的输出

@@ -28,6 +28,7 @@
 #include "buzzer_task.h"
 #include "chassis.h"
 #include "cmsis_os.h"
+#include "lift_task.h"
 #include "supercap.h"
 
 bsp::CAN* can1 = nullptr;
@@ -37,6 +38,8 @@ driver::DjiMotorBase* fl_motor = nullptr;
 driver::DjiMotorBase* fr_motor = nullptr;
 driver::DjiMotorBase* bl_motor = nullptr;
 driver::DjiMotorBase* br_motor = nullptr;
+driver::DjiMotorBase* LeftLift_motor = nullptr;
+driver::DjiMotorBase* RightLift_motor = nullptr;
 
 driver::SuperCap* super_cap = nullptr;
 
@@ -58,6 +61,10 @@ void RM_RTOS_Init() {
     fr_motor = new driver::Motor3508(can2, 0x201);
     bl_motor = new driver::Motor3508(can2, 0x203);
     br_motor = new driver::Motor3508(can2, 0x204);
+
+    LeftLift_motor = new driver::Motor3508(can2, 0x206);
+    RightLift_motor = new driver::Motor3508(can2, 0x205);
+
     control::ConstrainedPID::PID_Init_t omega_pid_init = {
         .kp = 2500,
         .ki = 3,
@@ -77,11 +84,11 @@ void RM_RTOS_Init() {
 
     fl_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
     fl_motor->SetMode(driver::DjiMotorBase::OMEGA);
-    fl_motor->SetTransmissionRatio(19);
+    fl_motor->SetTransmissionRatio(3591.0f / 187.0f);
 
     fr_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
     fr_motor->SetMode(driver::DjiMotorBase::OMEGA);
-    fr_motor->SetTransmissionRatio(19);
+    fr_motor->SetTransmissionRatio(3591.0f / 187.0f);
 
     bl_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
     bl_motor->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED);
@@ -90,6 +97,38 @@ void RM_RTOS_Init() {
     br_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
     br_motor->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED);
     br_motor->SetTransmissionRatio(268.0f / 17.0f);
+
+    //保持升降电机位置测试 加入theta
+    control::ConstrainedPID::PID_Init_t theta_pid_init = {
+        .kp = 500,
+        .ki = 0,
+        .kd = 0,
+        .max_out = 0.5f,
+        .max_iout = 0,
+        .deadband = 0,                                 // 死区
+        .A = 0,                                        // 变速积分所能达到的最大值为A+B
+        .B = 0,                                        // 启动变速积分的死区
+        .output_filtering_coefficient = 0.1,           // 输出滤波系数
+        .derivative_filtering_coefficient = 0,         // 微分滤波系数
+        .mode = control::ConstrainedPID::OutputFilter  // 输出滤波
+    };
+
+    LeftLift_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
+    LeftLift_motor->ReInitPID(theta_pid_init, driver::DjiMotorBase::THETA);
+    LeftLift_motor->SetMode(driver::DjiMotorBase::THETA |
+                            driver::DjiMotorBase::OMEGA |
+                            driver::DjiMotorBase::INVERTED);
+    LeftLift_motor->SetTransmissionRatio(19);
+
+    RightLift_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
+    RightLift_motor->ReInitPID(theta_pid_init, driver::DjiMotorBase::THETA);
+    RightLift_motor->SetMode(driver::DjiMotorBase::THETA |
+                             driver::DjiMotorBase::OMEGA);
+    RightLift_motor->SetTransmissionRatio(19);
+
+    // TODO: Disable?
+    LeftLift_motor->Disable();
+    RightLift_motor->Disable();
 
     // driver::supercap_init_t supercap_init = {
     //     .can = can1,
@@ -133,11 +172,16 @@ void RM_RTOS_Init() {
     can_bridge->RegisterRxCallback(0x71, chassis->CanBridgeUpdateEventTurnWrapper, chassis);
     can_bridge->RegisterRxCallback(0x72, chassis->CanBridgeUpdateEventPowerLimitWrapper, chassis);
     can_bridge->RegisterRxCallback(0x73, chassis->CanBridgeUpdateEventCurrentPowerWrapper, chassis);
+    can_bridge->RegisterRxCallback(0x74, update_lift_command, nullptr);
 
     battery_vol = new bsp::BatteryVol(&hadc3, ADC_CHANNEL_8, 1, ADC_SAMPLETIME_3CYCLES);
 
     HAL_Delay(300);
     init_buzzer();
+}
+
+void RM_RTOS_Threads_Init() {
+    liftTaskHandle = osThreadNew(liftTask, nullptr, &liftTaskAttribute);
 }
 
 void RM_RTOS_Default_Task(const void* args) {
