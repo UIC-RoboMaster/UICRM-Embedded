@@ -303,6 +303,12 @@ namespace driver {
         state_.tx.t_ff = t_ff;
     }
 
+    void DmMotorBase::SetRange(float angle_max, float omega_max, float torque_max) {
+        config_.angle_max = angle_max;
+        config_.omega_max = omega_max;
+        config_.torque_max = torque_max;
+    }
+
     float DmMotorBase::GetTorque() const {
         return state_.torque;
     }

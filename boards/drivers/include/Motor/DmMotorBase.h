@@ -317,6 +317,20 @@ namespace driver {
          */
         void SetMitParams(float velocity, float kp, float kd, float t_ff);
 
+        /**
+         * @brief 设置位置、速度、力矩量程
+         * @brief Set position, velocity and torque limits
+         */
+        void SetRange(float angle_max, float omega_max, float torque_max);
+
+        /**
+         * @brief 获取位置量程
+         * @brief Get position limit [rad]
+         */
+        float GetAngleMax() const {
+            return config_.angle_max;
+        }
+
       protected:
         /**
          * @brief 基础构造函数

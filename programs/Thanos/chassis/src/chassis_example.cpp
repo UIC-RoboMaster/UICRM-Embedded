@@ -38,8 +38,9 @@ controller::DBUS* dbus = nullptr;
 void RM_RTOS_Init() {
     bsp::SetHighresClockTimer(&BOARD_TIM_SYS);
     HAL_Delay(200);
-    print_use_uart(&huart1);
-    can = new bsp::CAN(&hcan1, true);
+    // print_use_uart(&huart1);
+    print_use_rtt();
+    can = new bsp::CAN(&hcan2, true);
     fl_motor = new driver::Motor3508(can, 0x202);
     fr_motor = new driver::Motor3508(can, 0x201);
     bl_motor = new driver::Motor3508(can, 0x203);
@@ -63,11 +64,11 @@ void RM_RTOS_Init() {
 
     fl_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
     fl_motor->SetMode(driver::DjiMotorBase::OMEGA);
-    fl_motor->SetTransmissionRatio(19);
+    fl_motor->SetTransmissionRatio(3591.0f / 187.0f);
 
     fr_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
     fr_motor->SetMode(driver::DjiMotorBase::OMEGA);
-    fr_motor->SetTransmissionRatio(19);
+    fr_motor->SetTransmissionRatio(3591.0f / 187.0f);
 
     bl_motor->ReInitPID(omega_pid_init, driver::DjiMotorBase::OMEGA);
     bl_motor->SetMode(driver::DjiMotorBase::OMEGA | driver::DjiMotorBase::INVERTED);
