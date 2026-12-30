@@ -35,9 +35,9 @@ struct GimbalConfig {
     struct {
         uint16_t id = 0x002;
         uint16_t master_id = 0x000;
-        float speed = 3.5f;  // MIT 目标角变化率 [rad/s]
-        float kp = 15.0f;
-        float kd = 2.0f;
+        float speed = 3.6f;  // MIT 目标角变化率 [rad/s]
+        float kp = 23;
+        float kd = 0.4f;
         float pmax = 0.9f;   // rad
         float vmax = 10.0f;  // rad/s
         float tmax = 28.0f;  // N·m
