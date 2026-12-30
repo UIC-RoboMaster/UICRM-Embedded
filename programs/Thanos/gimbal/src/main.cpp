@@ -24,6 +24,7 @@
 #include "bsp_print.h"
 #include "buzzer_songs.h"
 #include "buzzer_task.h"
+#include "chassis_task.h"
 #include "gimbal_task.h"
 #include "lift_task.h"
 #include "lock_task.h"
@@ -40,12 +41,14 @@ void RM_RTOS_Init(void) {
     init_referee();
     init_remote();
     init_gimbal();
+    init_chassis();
 }
 
 void RM_RTOS_Threads_Init(void) {
     buzzerTaskHandle = osThreadNew(buzzerTask, nullptr, &buzzerTaskAttribute);
     remoteTaskHandle = osThreadNew(remoteTask, nullptr, &remoteTaskAttribute);
     gimbalTaskHandle = osThreadNew(gimbalTask, nullptr, &gimbalTaskAttribute);
+    chassisTaskHandle = osThreadNew(chassisTask, nullptr, &chassisTaskAttribute);
     liftTaskHandle = osThreadNew(liftTask, nullptr, &liftTaskAttribute);
 }
 
