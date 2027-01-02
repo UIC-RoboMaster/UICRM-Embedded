@@ -35,9 +35,9 @@ void liftTask(void* arg) {
         controller::I6xState rc{};
         const bool online = robot_running(robot) && read_sbus(rc);
         const bool enable = online && rc.sw_d == controller::TwoPositionSwitch::Up;
-        const float speed = enable ? (rc.channels[5] / 660.0f) * kLiftSpeed : 0.0f;
+        const float position_ratio = (rc.channels[5] + 660.0f) / 1320.0f;
+        send_lift_command(position_ratio, enable);
 
-        send_lift_command(speed, enable);
         osDelay(10);
     }
 }

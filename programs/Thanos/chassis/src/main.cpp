@@ -24,7 +24,6 @@
 #include "bsp_batteryvol.h"
 #include "bsp_can.h"
 #include "bsp_print.h"
-#include "buzzer_songs.h"
 #include "buzzer_task.h"
 #include "chassis.h"
 #include "cmsis_os.h"
@@ -187,8 +186,15 @@ void RM_RTOS_Threads_Init() {
 void RM_RTOS_Default_Task(const void* args) {
     UNUSED(args);
 
+    // 升降调试版启动标记：两短一长，音调逐级升高。
+    using driver::BuzzerNote;
+    static constexpr driver::BuzzerNoteDelayed lift_boot[] = {
+        {BuzzerNote::Do1M, 120}, {BuzzerNote::Silent, 90},
+        {BuzzerNote::So5M, 120}, {BuzzerNote::Silent, 90},
+        {BuzzerNote::Do1H, 420}, {BuzzerNote::Finish, 0}
+    };
     osDelay(500);
-    Buzzer_Sing(driver::songs::Mario);
+    Buzzer_Sing(lift_boot);
 
     while (true) {
         chassis->UpdatePowerVoltage(battery_vol->GetBatteryVol());
